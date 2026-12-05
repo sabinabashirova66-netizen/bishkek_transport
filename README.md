@@ -42,7 +42,7 @@ npm run dev
 .\.venv\Scripts\python -m contracts.build_openapi --check
 .\.venv\Scripts\python -m pytest tests/backend
 .\.venv\Scripts\python -m ruff check apps/api contracts tests/backend db
-.\.venv\Scripts\python -m mypy apps/api --ignore-missing-imports
+.\.venv\Scripts\python -m mypy -p apps.api --ignore-missing-imports
 cd apps/web
 npm run check
 ```
@@ -51,4 +51,10 @@ npm run check
 
 ## Совместная работа
 
-См. [порядок работы](docs/WORKFLOW.md) и [отчёт S0](docs/S0_REPORT.md). Для передачи другому разработчику нужен общий Git remote. После его создания владелец проекта выполняет `git remote add origin <URL>` и `git push -u origin main`; Б выполняет `git clone <URL>` и начинает B1 в своей ветке.
+См. [порядок работы](docs/WORKFLOW.md) и [отчёт S0](docs/S0_REPORT.md). Разработчик Б получает доступ к общему репозиторию, клонирует ветку `main` и начинает B1 в отдельной ветке.
+
+```powershell
+git clone --branch main https://github.com/sabinabashirova66-netizen/bishkek_transport.git
+cd bishkek_transport
+git switch -c b/b1
+```

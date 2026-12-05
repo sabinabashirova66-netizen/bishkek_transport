@@ -12,7 +12,7 @@ jobs:
       - run: python -m contracts.build_openapi --check
       - run: python -m pytest tests/backend
       - run: python -m ruff check apps/api contracts tests/backend db
-      - run: python -m mypy apps/api --ignore-missing-imports
+      - run: python -m mypy -p apps.api --ignore-missing-imports
   frontend:
     runs-on: ubuntu-latest
     defaults:

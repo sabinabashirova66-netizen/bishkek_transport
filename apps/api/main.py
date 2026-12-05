@@ -4,7 +4,7 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import text
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from apps.api.database import engine
 from apps.api.schemas import (
@@ -17,8 +17,8 @@ app = FastAPI(
     title="Ак-Жар · диспетчерская API", version="1.0.0",
     responses={422: {"model": ApiError, "description": "Ошибка проверки запроса"}},
 )
-PENDING = {501: {"model": ApiError, "description": "Операция появится в A1–A5"}}
-ERRORS = {404: {"model": ApiError}, 409: {"model": ApiError}, 422: {"model": ApiError}}
+PENDING: dict[int | str, dict[str, Any]] = {501: {"model": ApiError, "description": "Операция появится в A1–A5"}}
+ERRORS: dict[int | str, dict[str, Any]] = {404: {"model": ApiError}, 409: {"model": ApiError}, 422: {"model": ApiError}}
 
 
 @app.exception_handler(HTTPException)
