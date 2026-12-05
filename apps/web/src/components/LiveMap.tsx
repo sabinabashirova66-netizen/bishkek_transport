@@ -1,0 +1,208 @@
+import { useEffect, useRef, useState } from 'react'
+import maplibregl, { type MapGeoJSONFeature } from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+
+type Coordinate = [number, number]
+type FeatureCollection = { type: 'FeatureCollection'; features: Array<{ type: 'Feature'; id?: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }> }
+export type MapSelection = { kind: 'stop' | 'segment' | 'street'; title: string; subtitle: string; details: string[] }
+
+const DATA_ROOT = '/data/map'
+const LOAD_RATIOS = [0.34, 0.39, 0.48, 0.57, 0.71, 0.79, 0.88, 0.94, 0.97, 0.91, 0.76, 0.63, 0.55, 0.46]
+
+const distance = (from: Coordinate, to: Coordinate) => {
+  const latitude = ((from[1] + to[1]) / 2) * Math.PI / 180
+  const x = (to[0] - from[0]) * Math.PI / 180 * Math.cos(latitude)
+  const y = (to[1] - from[1]) * Math.PI / 180
+  return Math.hypot(x, y) * 6371000
+}
+
+function createPathIndex(coordinates: Coordinate[]) {
+  const cumulative = [0]
+  for (let index = 1; index < coordinates.length; index += 1) cumulative.push(cumulative[index - 1] + distance(coordinates[index - 1], coordinates[index]))
+  return { coordinates, cumulative, total: cumulative[cumulative.length - 1] }
+}
+
+function pointAlong(path: ReturnType<typeof createPathIndex>, progress: number): Coordinate {
+  const target = Math.max(0, Math.min(1, progress)) * path.total
+  let index = 1
+  while (index < path.cumulative.length && path.cumulative[index] < target) index += 1
+  if (index >= path.coordinates.length) return path.coordinates[path.coordinates.length - 1]
+  const start = path.cumulative[index - 1]
+  const part = (target - start) / Math.max(1, path.cumulative[index] - start)
+  return [
+    path.coordinates[index - 1][0] + (path.coordinates[index][0] - path.coordinates[index - 1][0]) * part,
+    path.coordinates[index - 1][1] + (path.coordinates[index][1] - path.coordinates[index - 1][1]) * part,
+  ]
+}
+
+function segmentsFrom(route: FeatureCollection, stops: FeatureCollection): FeatureCollection {
+  const coordinates = route.features[0].geometry.coordinates as Coordinate[]
+  return {
+    type: 'FeatureCollection',
+    features: stops.features.slice(0, -1).map((stop, index) => {
+      const next = stops.features[index + 1]
+      const start = Number(stop.properties.route_vertex)
+      const finish = Number(next.properties.route_vertex)
+      const loadRatio = LOAD_RATIOS[index]
+      return {
+        type: 'Feature',
+        id: `segment-${index + 1}`,
+        properties: {
+          id: `segment-${index + 1}`,
+          from: stop.properties.name,
+          to: next.properties.name,
+          load_ratio: loadRatio,
+          status: loadRatio >= 0.9 ? 'Перегрузка' : loadRatio >= 0.8 ? 'Высокая загрузка' : 'Нормальная загрузка',
+          provenance: 'illustrative',
+        },
+        geometry: { type: 'LineString', coordinates: coordinates.slice(start, finish + 1) },
+      }
+    }),
+  }
+}
+
+function selectionFrom(feature: MapGeoJSONFeature): MapSelection {
+  const properties = feature.properties as Record<string, unknown>
+  if (feature.layer.id === 'stops') return {
+    kind: 'stop',
+    title: String(properties.name),
+    subtitle: `Остановка ${properties.sequence} · учебный коридор`,
+    details: [
+      `ID: ${properties.id}`,
+      String(properties.coordinate_source),
+      'Принадлежность точки маршруту № 31 не подтверждена официальной схемой.',
+    ],
+  }
+  if (feature.layer.id === 'route-segments') return {
+    kind: 'segment',
+    title: `${properties.from} → ${properties.to}`,
+    subtitle: String(properties.status),
+    details: [`Учебная загрузка: ${Math.round(Number(properties.load_ratio) * 100)}%`, 'Значение служит для проверки интерфейса и не является статистикой Бишкека.'],
+  }
+  return {
+    kind: 'street',
+    title: String(properties.name || 'Улица без подписи'),
+    subtitle: `OSM way ${properties.osm_id}`,
+    details: [`Класс дороги: ${properties.highway}`, 'Геометрия: OpenStreetMap, ODbL 1.0.'],
+  }
+}
+
+function popupHtml(feature: MapGeoJSONFeature) {
+  const selected = selectionFrom(feature)
+  return `<strong>${selected.title}</strong><span>${selected.subtitle}</span>`
+}
+
+export function LiveMap({ onSelection }: { onSelection: (selection: MapSelection) => void }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+
+  useEffect(() => {
+    if (!containerRef.current) return
+    let disposed = false
+    let map: maplibregl.Map | undefined
+    let animationFrame = 0
+    const markers: maplibregl.Marker[] = []
+    const labels: maplibregl.Marker[] = []
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12 })
+
+    Promise.all(['streets.geojson', 'route.geojson', 'stops.geojson'].map(async (filename) => {
+      const response = await fetch(`${DATA_ROOT}/${filename}`)
+      if (!response.ok) throw new Error(`Не удалось загрузить ${filename}`)
+      return response.json() as Promise<FeatureCollection>
+    })).then(([streets, route, stops]) => {
+      if (disposed || !containerRef.current) return
+      const routeSegments = segmentsFrom(route, stops)
+      const routeCoordinates = route.features[0].geometry.coordinates as Coordinate[]
+      const path = createPathIndex(routeCoordinates)
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        center: [74.614, 42.916],
+        zoom: 11.4,
+        minZoom: 10.6,
+        maxZoom: 17,
+        attributionControl: false,
+        style: {
+          version: 8,
+          sources: {
+            streets: { type: 'geojson', data: streets as never },
+            segments: { type: 'geojson', data: routeSegments as never },
+            stops: { type: 'geojson', data: stops as never },
+          },
+          layers: [
+            { id: 'background', type: 'background', paint: { 'background-color': '#e9efec' } },
+            { id: 'street-casing', type: 'line', source: 'streets', paint: { 'line-color': '#d2dbd7', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 15, 8] } },
+            { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': ['match', ['get', 'highway'], ['primary', 'trunk'], '#ffffff', ['secondary', 'tertiary'], '#f8faf8', '#f5f7f5'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'highway'], ['primary', 'trunk'], 1.8, 1], 15, ['match', ['get', 'highway'], ['primary', 'trunk'], 6.5, 3.5]] } },
+            { id: 'route-shadow', type: 'line', source: 'segments', paint: { 'line-color': '#ffffff', 'line-width': 8, 'line-opacity': 0.82 } },
+            { id: 'route-segments', type: 'line', source: 'segments', paint: { 'line-color': ['case', ['>=', ['get', 'load_ratio'], 0.9], '#c84f45', ['>=', ['get', 'load_ratio'], 0.8], '#d78a45', '#3f817b'], 'line-width': 5 } },
+            { id: 'stops-halo', type: 'circle', source: 'stops', paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } },
+            { id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': 4.5, 'circle-color': '#2f716c', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
+          ],
+        },
+      })
+      map.once('load', () => !disposed && setState('ready'))
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+      map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a>' }), 'bottom-right')
+      map.fitBounds([[74.607, 42.871], [74.627, 42.961]], { padding: 42, duration: 0 })
+
+      const labelSpecs: Array<[string, Coordinate]> = [
+        ['Ак-Жар', [74.6245, 42.9585]], ['ул. Элебесова', [74.6146, 42.941]], ['ул. Абдрахманова', [74.6095, 42.909]],
+        ['пр. Жибек Жолу', [74.6145, 42.8864]], ['ул. Ибраимова', [74.6188, 42.8805]], ['пр. Чуй', [74.6144, 42.8747]],
+      ]
+      for (const [text, coordinate] of labelSpecs) {
+        const element = document.createElement('span')
+        element.className = 'street-label'
+        element.textContent = text
+        labels.push(new maplibregl.Marker({ element, anchor: 'center' }).setLngLat(coordinate).addTo(map))
+      }
+
+      const busSpecs = [{ id: 'Б-31-04', load: 96, offset: 0.58 }, { id: 'Б-31-07', load: 84, offset: 0.34 }, { id: 'Б-31-02', load: 51, offset: 0.12 }]
+      for (const bus of busSpecs) {
+        const element = document.createElement('button')
+        element.type = 'button'
+        element.className = `bus-marker ${bus.load >= 90 ? 'critical' : bus.load >= 80 ? 'warning' : ''}`
+        element.innerHTML = `<span>▰</span><strong>${bus.load}%</strong>`
+        element.setAttribute('aria-label', `Автобус ${bus.id}, загрузка ${bus.load}%`)
+        element.addEventListener('click', () => onSelection({ kind: 'segment', title: `Автобус ${bus.id}`, subtitle: `Загрузка ${bus.load}%`, details: ['Координата интерполируется вдоль дорожной полилинии.', 'Демонстрационное состояние, не городская телеметрия.'] }))
+        markers.push(new maplibregl.Marker({ element, anchor: 'center' }).setLngLat(pointAlong(path, bus.offset)).addTo(map))
+      }
+
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const startedAt = performance.now()
+      const animate = (now: number) => {
+        busSpecs.forEach((bus, index) => markers[index].setLngLat(pointAlong(path, (bus.offset + (now - startedAt) / 110000) % 1)))
+        if (!reducedMotion && !disposed) animationFrame = requestAnimationFrame(animate)
+      }
+      animate(startedAt)
+
+      const interactiveLayers = ['stops', 'route-segments', 'streets']
+      map.on('mousemove', (event) => {
+        const feature = map?.queryRenderedFeatures(event.point, { layers: interactiveLayers })[0]
+        if (!map) return
+        map.getCanvas().style.cursor = feature ? 'pointer' : ''
+        if (feature) popup.setLngLat(event.lngLat).setHTML(popupHtml(feature)).addTo(map)
+        else popup.remove()
+      })
+      map.on('click', (event) => {
+        const feature = map?.queryRenderedFeatures(event.point, { layers: interactiveLayers })[0]
+        if (feature) onSelection(selectionFrom(feature))
+      })
+    }).catch(() => !disposed && setState('error'))
+
+    return () => {
+      disposed = true
+      cancelAnimationFrame(animationFrame)
+      popup.remove()
+      markers.forEach((marker) => marker.remove())
+      labels.forEach((label) => label.remove())
+      map?.remove()
+    }
+  }, [onSelection])
+
+  return <div className="live-map-wrap">
+    <div ref={containerRef} className="live-map" aria-label="Интерактивная карта учебного коридора Ак-Жар — улица Ибраимова" />
+    {state === 'loading' && <div className="map-loading" role="status"><span className="spinner" /><strong>Загружаем локальную векторную карту</strong><small>Улицы, остановки и дорожная полилиния</small></div>}
+    {state === 'error' && <div className="map-loading map-load-error" role="alert"><strong>Карта не загрузилась</strong><small>Проверьте локальные GeoJSON в public/data/map.</small></div>}
+    <div className="map-legend" aria-label="Легенда загрузки"><span><i className="normal" />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />90%+</span></div>
+    <span className="map-disclaimer">Учебный коридор · не официальная схема № 31</span>
+  </div>
+}

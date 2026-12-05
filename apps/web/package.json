@@ -9,10 +9,12 @@
     "typecheck": "tsc -b --pretty false",
     "lint": "eslint .",
     "smoke:source": "node ../../tests/frontend/b1-source-smoke.mjs",
+    "smoke:map": "node ../../tests/frontend/b2-map-data-smoke.mjs",
     "smoke:screen": "node ../../tests/frontend/b1-screen-smoke.mjs",
-    "check": "npm run smoke:source && npm run lint && npm run typecheck && npm run build && npm run smoke:screen"
+    "check": "npm run smoke:source && npm run smoke:map && npm run lint && npm run typecheck && npm run build && npm run smoke:screen"
   },
   "dependencies": {
+    "maplibre-gl": "^5.16.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
