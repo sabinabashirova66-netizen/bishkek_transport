@@ -13,7 +13,10 @@ const scenarioId = process.env.B5_SCENARIO_ID
 const policies = ['FIXED', 'HEADWAY', 'CAPACITY_AWARE']
 
 async function apiJson(path) {
-  const response = await fetch(new URL('/api/v1' + path, api), { signal: AbortSignal.timeout(5000) })
+  const url = new URL('/api/v1' + path, api)
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000) }).catch((error) => {
+    throw new Error('API недоступен: ' + url.origin + url.pathname, { cause: error })
+  })
   assert.ok(response.ok, `${path}: HTTP ${response.status}`)
   return response.json()
 }
@@ -49,7 +52,6 @@ const proxy = createServer(async (req, res) => {
     }
 
     const stream = path.endsWith('/stream')
-    if (stream && req.headers['last-event-id']) resumed.push(req.headers['last-event-id'])
     if (cut && stream) { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end(); return }
     if (cut && path.endsWith('/snapshot')) pollRequests.push(path)
     const controller = new AbortController()
@@ -65,7 +67,11 @@ const proxy = createServer(async (req, res) => {
     })
     res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' })
     res.flushHeaders()
-    if (stream) { streams.add(res); upstreamStreams.add(controller) }
+    if (stream) {
+      if (upstream.ok && incoming['Last-Event-ID']) resumed.push(incoming['Last-Event-ID'])
+      streams.add(res)
+      upstreamStreams.add(controller)
+    }
     try {
       const decoder = new TextDecoder()
       let tail = ''
@@ -100,6 +106,15 @@ async function clickResponse(page, name, path, method = 'POST') {
   return response.json()
 }
 
+async function checkLayout(page, width, selectors) {
+  await page.setViewportSize({ width, height: 768 })
+  const overflow = await page.evaluate((elements) => {
+    const boxes = [document.documentElement, ...elements.map((selector) => document.querySelector(selector))]
+    return boxes.map((box) => box ? box.scrollWidth - box.clientWidth : Infinity)
+  }, selectors)
+  assert.ok(overflow.every((value) => value <= 1), 'Горизонтальное обрезание на ширине ' + width + ': ' + overflow)
+}
+
 await readFile(new URL('index.html', dist))
 assert.ok(scenarioId, 'Укажите B5_SCENARIO_ID сценария A5 с посадками, высадками и исполнимой рекомендацией.')
 assert.ok(Number.isSafeInteger(seed))
@@ -115,11 +130,35 @@ try {
     executablePath: process.env.B5_CHROMIUM || undefined,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   })
-  const page = await browser.newPage()
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(15000)
-  await page.goto(`http://127.0.0.1:${proxy.address().port}/`)
+  const frontend = 'http://127.0.0.1:' + proxy.address().port
+  const externalRequests = []
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    if (!['http:', 'https:'].includes(url.protocol) || url.origin === frontend) return route.continue()
+    externalRequests.push(url.href)
+    return route.abort()
+  })
+  const streetsLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === '/data/map/streets.geojson')
+  await page.goto(frontend)
+  const streets = await streetsLoaded
+  assert.ok(streets.ok(), 'Локальный файл улиц не загрузился')
+  assert.ok((await streets.json()).features.length > 0)
+  const map = page.locator('.live-map-wrap')
+  await map.locator('canvas').waitFor()
+  await map.locator('.map-loading').waitFor({ state: 'hidden' })
+  await map.getByText('ул. Ибраимова', { exact: true }).waitFor()
+  const credit = page.getByRole('link', { name: /OpenStreetMap.*ODbL/ })
+  await credit.waitFor()
+  for (const width of [390, 1366]) {
+    await checkLayout(page, width, ['.map-card', '.recommendation-card', '.run-controls'])
+    const [mapBox, creditBox] = await Promise.all([map.boundingBox(), credit.boundingBox()])
+    assert.ok(mapBox && creditBox && creditBox.y >= mapBox.y + mapBox.height - 1, 'Атрибуция перекрывает карту на ширине ' + width)
+  }
+  assert.deepEqual(externalRequests, [], 'При отрисовке карты были запросы за пределы локального сервера')
   await page.getByLabel('Сценарий', { exact: true }).selectOption(scenarioId)
-  await page.getByLabel('Seed', { exact: true }).fill(String(seed))
+  await page.getByLabel('Начальное число (seed)', { exact: true }).fill(String(seed))
 
   async function create(policy) {
     await page.getByLabel('Политика', { exact: true }).selectOption(policy)
@@ -137,6 +176,10 @@ try {
   await page.getByRole('button', { name: 'Диспетчер', exact: true }).click()
   await clickResponse(page, 'Запустить', '/control')
   await page.getByText('Поток событий', { exact: true }).waitFor()
+  await page.getByLabel('Скорость', { exact: true }).selectOption('2')
+  const spedUp = await clickResponse(page, 'Применить скорость', '/control')
+  assert.equal(spedUp.speed, 2)
+  assert.equal(spedUp.status, 'running')
   await clickResponse(page, 'Пауза', '/control')
 
   await until('A5 не передал sequence ID в потоке', () => delivered.size > 0)
@@ -192,6 +235,13 @@ try {
       const recommendation = items.find(({ kind, status }) => status === 'available' && ['HOLD', 'DISPATCH_RESERVE', 'SHORT_TURN'].includes(kind))
       if (recommendation) {
         const option = page.locator('.decision-option').filter({ hasText: recommendation.reason }).first()
+        await option.waitFor()
+        for (const width of [390, 1366]) {
+          await checkLayout(page, width, ['.recommendation-card', '.decision-option'])
+        }
+        const expiry = Date.parse(recommendation.expires_at)
+        assert.ok(Number.isFinite(expiry), 'A5 вернул неверный expires_at')
+        assert.ok(Array.isArray(recommendation.evidence_ids) && recommendation.evidence_ids.every((id) => typeof id === 'string'))
         await option.getByRole('button', { name: 'Принять', exact: true }).click()
         accepted = await clickResponse(page, 'Подтвердить', '/decisions')
         assert.equal(accepted.recommendation_id, recommendation.id)
@@ -237,10 +287,19 @@ try {
   assert.equal(result.manifest_hash, fixed.manifest_hash)
   const table = page.getByRole('table', { name: 'Итоговые показатели сервера' })
   await table.waitFor()
+  for (const width of [1366, 390]) {
+    await checkLayout(page, width, ['.comparison-workspace'])
+    const tableRegion = page.getByRole('region', { name: 'Итоговые показатели сервера' })
+    const scrollable = await tableRegion.evaluate((region) => {
+      region.scrollLeft = region.scrollWidth
+      return region.scrollLeft > 0
+    })
+    assert.equal(scrollable, width === 390, 'Прокрутка таблицы на ширине ' + width)
+  }
   const formatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
   const busHours = runs.map(({ id }) => formatter.format(result.runs.find(({ run_id }) => run_id === id).bus_hours))
   assert.deepEqual(await table.getByRole('row', { name: /Затраты/ }).getByRole('cell').allTextContents(), busHours)
-  console.log('B5 E2E: production UI, A5, движение, посадка и высадка, решение, восстановление SSE и сравнение.')
+  console.log('B5 E2E: A5, карта без внешних запросов, 1366 и 390 px, движение, посадка и высадка, решение, скорость, SSE и сравнение.')
 } finally {
   await browser?.close()
   proxy.closeAllConnections()

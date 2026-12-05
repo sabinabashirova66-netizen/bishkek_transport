@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiClient } from '../api/client'
 import type { RunEvent, Snapshot } from '../api/types'
 
-type Transport = 'connecting' | 'stream' | 'polling' | 'offline' | 'completed'
+type Transport = 'connecting' | 'stream' | 'polling' | 'offline' | 'finished'
 
 export function useLiveRun(api: ApiClient, runId: string, online: boolean) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
@@ -86,5 +86,5 @@ export function useLiveRun(api: ApiClient, runId: string, online: boolean) {
     }
   }, [api, online, publish, runId, terminal])
 
-  return { snapshot: latest, publish, refresh, error, transport: terminal ? 'completed' as const : online ? transport : 'offline' as const }
+  return { snapshot: latest, publish, refresh, error, transport: terminal ? 'finished' as const : online ? transport : 'offline' as const }
 }

@@ -5,7 +5,7 @@ export type DecisionsApi = Pick<ApiClient, 'snapshot' | 'recommendations' | 'dec
 
 export const actionLabels: Record<Recommendation['kind'], string> = {
   NO_ACTION: 'Оставить движение без изменений',
-  HOLD: 'Задержать автобус на остановке (HOLD)',
+  HOLD: 'Задержать автобус на остановке',
   DISPATCH_RESERVE: 'Выпустить резервный автобус',
   PLAN_FREQUENCY_CHANGE: 'Запланировать изменение частоты',
   SHORT_TURN: 'Выполнить укороченный рейс',

@@ -33,11 +33,9 @@ function DispatcherWorkspace({ data, demo, online, api, runId, snapshot }: {
   const stopName = (id: string) => data?.network.stops.find((stop) => stop.id === id)?.name ?? id
 
   return <div className="workspace-grid">
-    <DecisionPanel api={api} runId={runId} snapshot={snapshot} demo={demo && !runId} network={data?.network} online={online} />
     <section className="map-card" aria-labelledby="map-title">
-      <div className="card-heading"><h2 id="map-title">Карта направления</h2><span className="quiet-badge map-ready-badge">Локальный вектор</span></div>
+      <div className="card-heading"><h2 id="map-title">Карта направления</h2></div>
       <LiveMap onSelection={selectObject} demo={demo && !runId} snapshot={snapshot} />
-      <div className="map-footer"><span>OSM-вектор · доступен без сети</span>{import.meta.env.DEV && demo && !runId && <span>Автобусы · учебная телеметрия</span>}</div>
       {vehicle && <div className="map-detail-panel">
         <h3>Автобус {vehicle.vehicle_id}</h3>
         <p>{load === null ? 'Загрузка неизвестна' : `Загрузка · ${load} из ${vehicle.capacity} пасс.`}</p>
@@ -45,18 +43,19 @@ function DispatcherWorkspace({ data, demo, online, api, runId, snapshot }: {
         {lastStop && <p>{stopName(lastStop.stop_id)} · вошли {numeric(lastStop.boardings) ?? '—'} · вышли {numeric(lastStop.alightings) ?? '—'}</p>}
       </div>}
       {selection && selection.kind !== 'vehicle' && <div className="map-detail-panel" aria-live="polite">
-        <span className={`detail-kind kind-${selection.kind}`}>{selection.kind === 'stop' ? 'Остановка' : selection.kind === 'street' ? 'Улица' : 'Участок / транспорт'}</span>
+        <span className={`detail-kind kind-${selection.kind}`}>{selection.kind === 'stop' ? 'Остановка' : selection.kind === 'street' ? 'Улица' : 'Участок'}</span>
         <h3>{selection.title}</h3><p className="detail-subtitle">{selection.subtitle}</p>
         <ul>{selection.details.map((detail) => <li key={detail}>{detail}</li>)}</ul>
       </div>}
     </section>
+    <DecisionPanel api={api} runId={runId} snapshot={snapshot} demo={demo && !runId} network={data?.network} online={online} />
   </div>
 }
 
 const apiUrl = import.meta.env.VITE_API_URL || '/api/v1'
 const storageKey = `akzhar-runs:${apiUrl}`
 const qualityLabels = { high: 'Высокое', medium: 'Среднее', low: 'Низкое', insufficient_data: 'Недостаточно данных' }
-const transportLabels = { connecting: 'Подключаемся', stream: 'Поток событий', polling: 'Опрос API · восстанавливаем поток', offline: 'Соединение потеряно', completed: 'Прогон окончен' }
+const transportLabels = { connecting: 'Подключаемся', stream: 'Поток событий', polling: 'Опрос API · восстанавливаем поток', offline: 'Соединение потеряно', finished: 'Поток событий закрыт' }
 
 function savedRuns(): Run[] {
   try {
@@ -177,7 +176,7 @@ export default function App() {
         {tab === 'dispatcher' && shown !== 'ready' && <StatePanel kind={shown as Exclude<ViewState, 'auto' | 'ready'>} message={load.kind === 'error' ? load.message : undefined} retry={retry} />}
         {showDispatcher && <DispatcherWorkspace key={runId} data={data} demo={demo} online={online} api={api} runId={runId} snapshot={snapshot} />}
         {tab === 'analysis' && (import.meta.env.DEV && demo && !runId ? <DemoAnalysis network={data?.network} /> :
-          <section className="analysis-workspace" aria-labelledby="analysis-title">
+          <section className="analysis-workspace run-analysis" aria-labelledby="analysis-title">
             <h2 id="analysis-title">Анализ</h2>
             {snapshot ? <><p>Прогон · {snapshot.run_id}</p><AnalysisCharts key={runId} snapshot={snapshot} network={data?.network} /></>
               : <p role="status">{runId && !error ? 'Загружаем снимок прогона…' : 'Откройте прогон, чтобы увидеть измерения.'}</p>}

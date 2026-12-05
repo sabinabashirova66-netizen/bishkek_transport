@@ -48,6 +48,6 @@ for (const [index, stop] of stops.features.entries()) {
 
 const sourceText = await readFile(new URL('apps/web/src/components/LiveMap.tsx', root), 'utf8')
 assert.ok(!sourceText.includes('tile.openstreetmap.org'), 'Нельзя подключать стандартные OSM-тайлы')
-assert.match(sourceText, /© OpenStreetMap contributors/)
+assert.match(sourceText, /href="https:\/\/www\.openstreetmap\.org\/copyright"[^>]*>© Участники OpenStreetMap · ODbL/)
 assert.match(sourceText, /pointAlong\(path/)
 console.log('B2 map smoke: GeoJSON-схема, направление, непрерывность, ID и офлайн-источники проверены.')

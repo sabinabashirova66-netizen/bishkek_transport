@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import type { ControlRequest, Policy, Run, RunStatus, Scenario } from '../api/types'
-import { policies } from './Comparison'
+import { policies, policyLabels } from './Comparison'
 
 export const runStatuses: Record<RunStatus, string> = {
   created: 'Создан', running: 'Выполняется', paused: 'На паузе', completed: 'Завершён', failed: 'Ошибка прогона',
@@ -39,9 +39,9 @@ export function RunControls({ scenarios, run, runId, status, disabled, create, s
         {scenarios.map(({ id, title }) => <option value={id} key={id}>{title}</option>)}
       </select></label>
       <label>Политика<select value={policy} onChange={(event) => setPolicy(event.target.value as Policy)} disabled={disabled}>
-        {policies.map((item) => <option key={item}>{item}</option>)}
+        {policies.map((item) => <option key={item} value={item}>{policyLabels[item]}</option>)}
       </select></label>
-      <label>Seed<input type="number" required step={1} value={seed} onChange={(event) => setSeed(event.target.value)} disabled={disabled} /></label>
+      <label>Начальное число (seed)<input type="number" required step={1} value={seed} onChange={(event) => setSeed(event.target.value)} disabled={disabled} /></label>
       <button className="button primary" disabled={disabled || !selectedScenario || !seedValid}>Создать прогон</button>
     </form>
     <form className="run-fields" onSubmit={(event) => { event.preventDefault(); if (!disabled && draft.trim()) selectRun(draft.trim()) }}>
@@ -49,7 +49,7 @@ export function RunControls({ scenarios, run, runId, status, disabled, create, s
       <button className="button secondary" disabled={disabled || !draft.trim() || draft.trim() === runId}>Открыть</button>
     </form>
     {runId && <div className="run-fields">
-      <span role="status">{status ? runStatuses[status] : 'Загрузка прогона…'}{run && ` · ${run.policy} · seed ${run.seed}`}</span>
+      <span role="status">{status ? runStatuses[status] : 'Загрузка прогона…'}{run && ` · ${policyLabels[run.policy]} · seed ${run.seed}`}</span>
       {status && status !== 'completed' && status !== 'failed' && <>
         <label>Скорость<select value={selectedSpeed} onChange={(event) => setSpeed(Number(event.target.value))} disabled={disabled}>
           {[...new Set([1, 2, 5, 10, 25, 50, 100, selectedSpeed])].sort((a, b) => a - b).map((item) => <option key={item} value={item}>{item}×</option>)}

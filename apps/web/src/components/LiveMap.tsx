@@ -84,7 +84,7 @@ function selectionFrom(feature: MapGeoJSONFeature): Exclude<MapSelection, { kind
   return {
     kind: 'street',
     title: String(properties.name || 'Улица без подписи'),
-    subtitle: `OSM way ${properties.osm_id}`,
+    subtitle: `Линия OpenStreetMap № ${properties.osm_id}`,
     details: [`Класс дороги: ${properties.highway}`, 'Геометрия: OpenStreetMap, ODbL 1.0.'],
   }
 }
@@ -133,6 +133,11 @@ export function LiveMap({ onSelection, demo, snapshot }: {
         minZoom: 10.6,
         maxZoom: 17,
         attributionControl: false,
+        locale: {
+          'Map.Title': 'Карта',
+          'NavigationControl.ZoomIn': 'Увеличить масштаб',
+          'NavigationControl.ZoomOut': 'Уменьшить масштаб',
+        },
         style: {
           version: 8,
           sources: {
@@ -154,7 +159,6 @@ export function LiveMap({ onSelection, demo, snapshot }: {
       mapRef.current = map
       map.once('load', () => !disposed && setState('ready'))
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
-      map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a>' }), 'bottom-right')
       map.fitBounds([[74.607, 42.871], [74.627, 42.961]], { padding: 42, duration: 0 })
 
       const labelSpecs: Array<[string, Coordinate]> = [
@@ -236,11 +240,12 @@ export function LiveMap({ onSelection, demo, snapshot }: {
         markers.set(id, marker)
       }
       const load = numeric(vehicle.load)
-      const ratio = load === null ? null : Math.round(load / capacity * 100)
+      const ratio = load === null || capacity <= 0 ? null : Math.round(load / capacity * 100)
       const element = marker.getElement()
-      element.className = `bus-marker ${ratio !== null && ratio >= 90 ? 'critical' : ratio !== null && ratio >= 80 ? 'warning' : ''}`
+      const loadClass = ratio === null ? 'unknown' : ratio >= 90 ? 'critical' : ratio >= 80 ? 'warning' : ''
+      element.className = `bus-marker ${loadClass}`
       element.textContent = ratio === null ? '—' : `${ratio}%`
-      element.setAttribute('aria-label', `Автобус ${id}, ${load === null ? 'загрузка неизвестна' : `${load} из ${capacity} пасс.`}`)
+      element.setAttribute('aria-label', `Автобус ${id}, ${load === null || capacity <= 0 ? 'загрузка неизвестна' : `${load} из ${capacity} пасс.`}`)
       marker.setLngLat([position.longitude, position.latitude])
     }
     for (const [id, marker] of markers) {
@@ -250,11 +255,18 @@ export function LiveMap({ onSelection, demo, snapshot }: {
     }
   }, [onSelection, snapshot, state])
 
-  return <div className="live-map-wrap">
-    <div ref={containerRef} className="live-map" aria-label="Интерактивная карта учебного коридора Ак-Жар — улица Ибраимова" />
-    {state === 'loading' && <div className="map-loading" role="status"><span className="spinner" /><strong>Загружаем локальную векторную карту</strong><small>Улицы, остановки и дорожная полилиния</small></div>}
-    {state === 'error' && <div className="map-loading map-load-error" role="alert"><strong>Карта не загрузилась</strong><small>Проверьте локальные GeoJSON в public/data/map.</small></div>}
-    {import.meta.env.DEV && demo && <div className="map-legend" aria-label="Легенда загрузки"><span><i className="normal" />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />90%+</span></div>}
-    <span className="map-disclaimer">Учебный коридор · не официальная схема № 31</span>
-  </div>
+  return <>
+    <div className="live-map-wrap">
+      <div ref={containerRef} className="live-map" aria-label="Интерактивная карта учебного коридора Ак-Жар — улица Ибраимова" />
+      {state === 'loading' && <div className="map-loading" role="status"><span className="spinner" /><strong>Загружаем локальную карту</strong><small>Улицы, остановки и линия маршрута</small></div>}
+      {state === 'error' && <div className="map-loading map-load-error" role="alert"><strong>Карта не загрузилась</strong><small>Проверьте доступность файлов карты на локальном сервере.</small></div>}
+    </div>
+    <div className="map-footer">
+      <span>Учебный коридор Ак-Жар — ул. Ибраимова</span>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© Участники OpenStreetMap · ODbL</a>
+      {(snapshot || import.meta.env.DEV && demo) && <div className="map-legend" aria-label="Легенда загрузки">
+        <span>Загрузка автобуса</span><span><i />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />от 90%</span><span>— нет измерения</span>
+      </div>}
+    </div>
+  </>
 }

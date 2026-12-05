@@ -69,11 +69,11 @@ function Option({ item, status, disabled, confirm }: OptionProps) {
     <p>{item.reason}</p>
     {status === 'unavailable' && <p className="decision-warning">{item.unavailable_reason || 'Сервер не указал причину недоступности.'}</p>}
     {status === 'expired' && <p className="decision-warning">Срок рекомендации истёк. Обновите варианты.</p>}
-    {hold && <p>HOLD помогает выровнять интервалы и увеличивает время в пути для пассажиров в салоне. Число мест остаётся прежним.</p>}
+    {hold && <p>Удержание на остановке помогает выровнять интервалы и увеличивает время в пути для пассажиров в салоне. Число мест остаётся прежним.</p>}
     <h6>Прогноз</h6>
     {(hold || forecast?.headway_minutes || forecast?.in_vehicle_delay_minutes || forecast?.load_ratio || forecast?.capacity_risk)
       ? <dl>
-        {(hold || forecast?.headway_minutes) && <Metric label={hold ? 'Интервал после HOLD' : 'Интервал'} value={forecast?.headway_minutes} />}
+        {(hold || forecast?.headway_minutes) && <Metric label={hold ? 'Интервал после удержания' : 'Интервал'} value={forecast?.headway_minutes} />}
         {(hold || forecast?.in_vehicle_delay_minutes) && <Metric label="Задержка пассажиров в салоне" value={forecast?.in_vehicle_delay_minutes} />}
         {forecast?.load_ratio && <Metric label="Доля занятых мест" value={forecast.load_ratio} />}
         {forecast?.capacity_risk && <Metric label="Риск нехватки вместимости" value={forecast.capacity_risk} />}

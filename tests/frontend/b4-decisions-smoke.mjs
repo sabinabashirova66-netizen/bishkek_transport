@@ -82,11 +82,11 @@ const html = render(items, snapshot, network)
 const [intervalProblem, capacityProblem] = html.split('</section>')
 assert.match(intervalProblem, /Сбой интервала/)
 assert.match(intervalProblem, /14 мин/)
-assert.match(intervalProblem, /Интервал после HOLD/)
+assert.match(intervalProblem, /Интервал после удержания/)
 assert.match(intervalProblem, /Задержка пассажиров в салоне/)
 assert.match(intervalProblem, /Число мест остаётся прежним/)
 assert.match(intervalProblem, /Границы · 8 … 10 мин/)
-assert.doesNotMatch(capacityProblem, /HOLD/)
+assert.doesNotMatch(capacityProblem, /Задержать автобус на остановке/)
 assert.match(capacityProblem, /Дефицит вместимости/)
 assert.match(capacityProblem, /70 пасс\./)
 assert.match(capacityProblem, /точное число ожидающих неизвестно/)
@@ -97,6 +97,20 @@ for (const article of capacityProblem.split('</article>').slice(0, 2)) {
   assert.match(article, /disabled="">Отклонить/)
 }
 assert.equal(linkedEvidence(['b4-interval', 'absent'], snapshot).unresolved[0], 'absent')
+
+const missingLoad = { ...snapshot.measurements[0], load_after: { ...snapshot.measurements[0].load_after, status: 'unavailable', value: null } }
+const sensorHtml = render([], {
+  ...snapshot,
+  measurements: [missingLoad],
+  vehicles: [],
+  alerts: [{
+    id: 'sensor-quality', kind: 'DATA_QUALITY', severity: 'warning',
+    message: 'Счётчик дверей не передал измерение.', evidence_ids: [missingLoad.trip_id],
+  }],
+}, network)
+assert.match(sensorHtml, /Недостаточно данных/)
+assert.match(sensorHtml, /Загрузка после остановки<\/dt><dd>Нет данных/)
+assert.doesNotMatch(sensorHtml, /Принять|0 пасс\./)
 
 const decide = createDecisionSubmitter(api)
 assert.equal(decide(runId, reserve, 'accept', snapshot), undefined)
