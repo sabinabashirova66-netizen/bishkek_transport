@@ -18,3 +18,9 @@ for (const marker of ['b3-demo-snapshot', 'b3-demo-bus-', 'Учебный рей
 for (const label of ['Входы и выходы', 'Загрузка по участкам', 'Интервалы во времени', 'места закончились; точное число ожидающих неизвестно']) {
   assert.ok(bundle.includes(label), `В рабочей сборке отсутствует экран анализа: ${label}`)
 }
+for (const marker of ['b4-demo-decisions', 'b4-demo-decision-', 'b4-fixture-v1']) {
+  assert.ok(!bundle.includes(marker), `В рабочую сборку попали учебные ответы B4: ${marker}`)
+}
+for (const label of ['Решения диспетчера', 'Доказательства', 'История решений и исполнения', 'Подтвердить']) {
+  assert.ok(bundle.includes(label), `В рабочей сборке отсутствует элемент панели решений: ${label}`)
+}

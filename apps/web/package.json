@@ -11,8 +11,9 @@
     "smoke:source": "node ../../tests/frontend/b1-source-smoke.mjs",
     "smoke:map": "node ../../tests/frontend/b2-map-data-smoke.mjs",
     "smoke:screen": "node ../../tests/frontend/b1-screen-smoke.mjs",
-    "check": "npm run smoke:source && npm run smoke:map && npm run smoke:analysis && npm run lint && npm run typecheck && npm run build && npm run smoke:screen",
-    "smoke:analysis": "node ../../tests/frontend/b3-analysis-smoke.mjs"
+    "check": "npm run smoke:source && npm run smoke:map && npm run smoke:analysis && npm run smoke:decisions && npm run lint && npm run typecheck && npm run build && npm run smoke:screen",
+    "smoke:analysis": "node ../../tests/frontend/b3-analysis-smoke.mjs",
+    "smoke:decisions": "node ../../tests/frontend/b4-decisions-smoke.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^5.16.0",
