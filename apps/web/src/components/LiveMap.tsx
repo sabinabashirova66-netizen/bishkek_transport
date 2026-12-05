@@ -7,7 +7,7 @@ type FeatureCollection = { type: 'FeatureCollection'; features: Array<{ type: 'F
 export type MapSelection = { kind: 'stop' | 'segment' | 'street'; title: string; subtitle: string; details: string[] }
 
 const DATA_ROOT = '/data/map'
-const LOAD_RATIOS = [0.34, 0.39, 0.48, 0.57, 0.71, 0.79, 0.88, 0.94, 0.97, 0.91, 0.76, 0.63, 0.55, 0.46]
+const LOAD_RATIOS = import.meta.env.DEV ? [0.34, 0.39, 0.48, 0.57, 0.71, 0.79, 0.88, 0.94, 0.97, 0.91, 0.76, 0.63, 0.55, 0.46] : []
 
 const distance = (from: Coordinate, to: Coordinate) => {
   const latitude = ((from[1] + to[1]) / 2) * Math.PI / 180
@@ -35,7 +35,7 @@ function pointAlong(path: ReturnType<typeof createPathIndex>, progress: number):
   ]
 }
 
-function segmentsFrom(route: FeatureCollection, stops: FeatureCollection): FeatureCollection {
+function segmentsFrom(route: FeatureCollection, stops: FeatureCollection, demo: boolean): FeatureCollection {
   const coordinates = route.features[0].geometry.coordinates as Coordinate[]
   return {
     type: 'FeatureCollection',
@@ -43,7 +43,7 @@ function segmentsFrom(route: FeatureCollection, stops: FeatureCollection): Featu
       const next = stops.features[index + 1]
       const start = Number(stop.properties.route_vertex)
       const finish = Number(next.properties.route_vertex)
-      const loadRatio = LOAD_RATIOS[index]
+      const loadRatio = demo ? LOAD_RATIOS[index] : undefined
       return {
         type: 'Feature',
         id: `segment-${index + 1}`,
@@ -51,9 +51,8 @@ function segmentsFrom(route: FeatureCollection, stops: FeatureCollection): Featu
           id: `segment-${index + 1}`,
           from: stop.properties.name,
           to: next.properties.name,
-          load_ratio: loadRatio,
-          status: loadRatio >= 0.9 ? 'Перегрузка' : loadRatio >= 0.8 ? 'Высокая загрузка' : 'Нормальная загрузка',
-          provenance: 'illustrative',
+          load_ratio: loadRatio ?? null,
+          status: loadRatio === undefined ? 'Нет данных о загрузке' : loadRatio >= 0.9 ? 'Перегрузка' : loadRatio >= 0.8 ? 'Высокая загрузка' : 'Нормальная загрузка',
         },
         geometry: { type: 'LineString', coordinates: coordinates.slice(start, finish + 1) },
       }
@@ -77,7 +76,7 @@ function selectionFrom(feature: MapGeoJSONFeature): MapSelection {
     kind: 'segment',
     title: `${properties.from} → ${properties.to}`,
     subtitle: String(properties.status),
-    details: [`Учебная загрузка: ${Math.round(Number(properties.load_ratio) * 100)}%`, 'Значение служит для проверки интерфейса и не является статистикой Бишкека.'],
+    details: import.meta.env.DEV && typeof properties.load_ratio === 'number' ? [`Учебная загрузка: ${Math.round(Number(properties.load_ratio) * 100)}%`, 'Значение служит для проверки интерфейса и не является статистикой Бишкека.'] : [],
   }
   return {
     kind: 'street',
@@ -92,7 +91,7 @@ function popupHtml(feature: MapGeoJSONFeature) {
   return `<strong>${selected.title}</strong><span>${selected.subtitle}</span>`
 }
 
-export function LiveMap({ onSelection }: { onSelection: (selection: MapSelection) => void }) {
+export function LiveMap({ onSelection, demo }: { demo: boolean; onSelection: (selection: MapSelection) => void }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
 
@@ -111,7 +110,7 @@ export function LiveMap({ onSelection }: { onSelection: (selection: MapSelection
       return response.json() as Promise<FeatureCollection>
     })).then(([streets, route, stops]) => {
       if (disposed || !containerRef.current) return
-      const routeSegments = segmentsFrom(route, stops)
+      const routeSegments = segmentsFrom(route, stops, demo)
       const routeCoordinates = route.features[0].geometry.coordinates as Coordinate[]
       const path = createPathIndex(routeCoordinates)
       map = new maplibregl.Map({
@@ -133,7 +132,7 @@ export function LiveMap({ onSelection }: { onSelection: (selection: MapSelection
             { id: 'street-casing', type: 'line', source: 'streets', paint: { 'line-color': '#d2dbd7', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 15, 8] } },
             { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': ['match', ['get', 'highway'], ['primary', 'trunk'], '#ffffff', ['secondary', 'tertiary'], '#f8faf8', '#f5f7f5'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'highway'], ['primary', 'trunk'], 1.8, 1], 15, ['match', ['get', 'highway'], ['primary', 'trunk'], 6.5, 3.5]] } },
             { id: 'route-shadow', type: 'line', source: 'segments', paint: { 'line-color': '#ffffff', 'line-width': 8, 'line-opacity': 0.82 } },
-            { id: 'route-segments', type: 'line', source: 'segments', paint: { 'line-color': ['case', ['>=', ['get', 'load_ratio'], 0.9], '#c84f45', ['>=', ['get', 'load_ratio'], 0.8], '#d78a45', '#3f817b'], 'line-width': 5 } },
+            { id: 'route-segments', type: 'line', source: 'segments', paint: { 'line-color': ['case', ['>=', ['coalesce', ['get', 'load_ratio'], 0], 0.9], '#c84f45', ['>=', ['coalesce', ['get', 'load_ratio'], 0], 0.8], '#d78a45', '#3f817b'], 'line-width': 5 } },
             { id: 'stops-halo', type: 'circle', source: 'stops', paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } },
             { id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': 4.5, 'circle-color': '#2f716c', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
           ],
@@ -155,7 +154,7 @@ export function LiveMap({ onSelection }: { onSelection: (selection: MapSelection
         labels.push(new maplibregl.Marker({ element, anchor: 'center' }).setLngLat(coordinate).addTo(map))
       }
 
-      const busSpecs = [{ id: 'Б-31-04', load: 96, offset: 0.58 }, { id: 'Б-31-07', load: 84, offset: 0.34 }, { id: 'Б-31-02', load: 51, offset: 0.12 }]
+      const busSpecs = import.meta.env.DEV && demo ? [{ id: 'Б-31-04', load: 96, offset: 0.58 }, { id: 'Б-31-07', load: 84, offset: 0.34 }, { id: 'Б-31-02', load: 51, offset: 0.12 }] : []
       for (const bus of busSpecs) {
         const element = document.createElement('button')
         element.type = 'button'
@@ -172,7 +171,7 @@ export function LiveMap({ onSelection }: { onSelection: (selection: MapSelection
         busSpecs.forEach((bus, index) => markers[index].setLngLat(pointAlong(path, (bus.offset + (now - startedAt) / 110000) % 1)))
         if (!reducedMotion && !disposed) animationFrame = requestAnimationFrame(animate)
       }
-      animate(startedAt)
+      if (busSpecs.length) animate(startedAt)
 
       const interactiveLayers = ['stops', 'route-segments', 'streets']
       map.on('mousemove', (event) => {
@@ -196,13 +195,13 @@ export function LiveMap({ onSelection }: { onSelection: (selection: MapSelection
       labels.forEach((label) => label.remove())
       map?.remove()
     }
-  }, [onSelection])
+  }, [onSelection, demo])
 
   return <div className="live-map-wrap">
     <div ref={containerRef} className="live-map" aria-label="Интерактивная карта учебного коридора Ак-Жар — улица Ибраимова" />
     {state === 'loading' && <div className="map-loading" role="status"><span className="spinner" /><strong>Загружаем локальную векторную карту</strong><small>Улицы, остановки и дорожная полилиния</small></div>}
     {state === 'error' && <div className="map-loading map-load-error" role="alert"><strong>Карта не загрузилась</strong><small>Проверьте локальные GeoJSON в public/data/map.</small></div>}
-    <div className="map-legend" aria-label="Легенда загрузки"><span><i className="normal" />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />90%+</span></div>
+    {import.meta.env.DEV && demo && <div className="map-legend" aria-label="Легенда загрузки"><span><i className="normal" />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />90%+</span></div>}
     <span className="map-disclaimer">Учебный коридор · не официальная схема № 31</span>
   </div>
 }

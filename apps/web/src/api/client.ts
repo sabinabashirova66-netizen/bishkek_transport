@@ -28,7 +28,7 @@ export class ApiClient {
   createRun = (body: RunCreate) => this.request<Run>('/runs', this.json('POST', body))
   advance = (runId: string, body: AdvanceRequest) => this.request<Snapshot>(`/runs/${encodeURIComponent(runId)}/advance`, this.json('POST', body))
   control = (runId: string, body: ControlRequest) => this.request<Run>(`/runs/${encodeURIComponent(runId)}/control`, this.json('POST', body))
-  snapshot = (runId: string) => this.request<Snapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`)
+  snapshot = (runId: string, signal?: AbortSignal) => this.request<Snapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`, { signal })
   recommendations = (runId: string) => this.request<RecommendationList>(`/runs/${encodeURIComponent(runId)}/recommendations`)
   decide = (runId: string, body: DecisionCreate, idempotencyKey: string) => this.request<Decision>(`/runs/${encodeURIComponent(runId)}/decisions`, this.json('POST', body, { 'Idempotency-Key': idempotencyKey }))
   events = (runId: string, after = 0, limit = 100) => this.request<EventPage>(`/runs/${encodeURIComponent(runId)}/events?after=${after}&limit=${limit}`)

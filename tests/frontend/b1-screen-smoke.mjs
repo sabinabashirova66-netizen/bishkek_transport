@@ -12,3 +12,9 @@ const bundle = (await Promise.all(scripts.map((name) => readFile(join(assetsPath
 for (const label of ['Диспетчерская · Ак-Жар', 'Диспетчер', 'Анализ', 'Сравнение', 'Соединение потеряно']) assert.ok(bundle.includes(label), `В экранной сборке отсутствует русский текст: ${label}`)
 assert.ok(!bundle.includes('Учебное утро · каркас'), 'Рабочая сборка не должна содержать данные fixture-адаптера')
 console.log('Экранный smoke: production-страница и русские состояния присутствуют, fixture не включён в рабочий bundle.')
+for (const marker of ['b3-demo-snapshot', 'b3-demo-bus-', 'Учебный рейс', 'Б-31-04', 'Учебная загрузка', '0.34,0.39,0.48']) {
+  assert.ok(!bundle.includes(marker), `В рабочую сборку попала демонстрационная телеметрия: ${marker}`)
+}
+for (const label of ['Входы и выходы', 'Загрузка по участкам', 'Интервалы во времени', 'места закончились; точное число ожидающих неизвестно']) {
+  assert.ok(bundle.includes(label), `В рабочей сборке отсутствует экран анализа: ${label}`)
+}
