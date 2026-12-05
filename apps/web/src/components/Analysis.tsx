@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { ApiClient, ApiClientError } from '../api/client'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Confidence, DataValue, Network, Snapshot } from '../api/types'
 import { analysisData, fullTripSequences, numeric } from '../data/analysis'
 
@@ -121,72 +120,22 @@ export function AnalysisCharts({ snapshot, network }: { snapshot: Snapshot; netw
   </>
 }
 
-type SnapshotState = { kind: 'loading' | 'empty' | 'offline' } | { kind: 'error'; message: string } | { kind: 'ready'; snapshot: Snapshot; receivedAt: string }
-
-export function Analysis({ network, demo, online }: { network?: Network; demo: boolean; online: boolean }) {
-  const client = useMemo(() => new ApiClient(import.meta.env.VITE_API_URL || '/api/v1'), [])
-  const [runId, setRunId] = useState(() => new URLSearchParams(window.location.search).get('run_id')?.trim() ?? '')
-  const [draft, setDraft] = useState(runId)
-  const [revision, setRevision] = useState(0)
-  const [response, setResponse] = useState<{ runId: string; revision: number; state: SnapshotState }>()
-  const refresh = () => setRevision((current) => current + 1)
-  const demoNetwork = !runId && demo ? network : undefined
-
+export function DemoAnalysis({ network }: { network?: Network }) {
+  const [snapshot, setSnapshot] = useState<Snapshot>()
+  const [error, setError] = useState(false)
   useEffect(() => {
-    if (!online) return
-    const controller = new AbortController()
-    const save = (state: SnapshotState) => {
-      if (!controller.signal.aborted) setResponse({ runId, revision, state })
-    }
-    const saveSnapshot = (snapshot: Snapshot) => save({ kind: 'ready', snapshot, receivedAt: new Date().toISOString() })
-    if (runId) client.snapshot(runId, controller.signal).then(saveSnapshot).catch((error: unknown) => {
-      if (error instanceof ApiClientError && error.status === 0) save({ kind: 'offline' })
-      else if (error instanceof ApiClientError && error.status === 501) save({ kind: 'error', message: 'Сервер пока не предоставляет снимки прогонов.' })
-      else if (error instanceof ApiClientError && error.status === 404) save({ kind: 'error', message: 'Прогон не найден. Проверьте идентификатор.' })
-      else save({ kind: 'error', message: 'Не удалось получить снимок прогона.' })
-    })
-    else if (import.meta.env.DEV && demoNetwork) import('../data/analysis-fixture')
-      .then(({ fixtureSnapshot }) => saveSnapshot(fixtureSnapshot(demoNetwork)))
-      .catch(() => save({ kind: 'error', message: 'Не удалось загрузить учебный снимок.' }))
-    return () => controller.abort()
-  }, [client, demoNetwork, online, revision, runId])
-
-  const state: SnapshotState = !online ? { kind: 'offline' }
-    : response?.runId === runId && response.revision === revision ? response.state
-    : runId || demoNetwork ? { kind: 'loading' } : { kind: 'empty' }
-  const shown = state.kind === 'ready' ? state
-    : state.kind === 'loading' && response?.runId === runId && response.state.kind === 'ready' ? response.state : undefined
-
-  function selectRun(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const id = draft.trim()
-    if (!id) return
-    setRunId(id)
-    const url = new URL(window.location.href)
-    url.searchParams.set('run_id', id)
-    window.history.replaceState(null, '', url)
-    refresh()
-  }
+    if (!import.meta.env.DEV || !network) return
+    let active = true
+    import('../data/analysis-fixture').then(({ fixtureSnapshot }) => {
+      if (active) setSnapshot(fixtureSnapshot(network))
+    }).catch(() => { if (active) setError(true) })
+    return () => { active = false }
+  }, [network])
 
   return <section className="analysis-workspace" aria-labelledby="analysis-title">
-    <header className="analysis-header">
-      <div><h2 id="analysis-title">Анализ</h2><p>{!runId && demo ? 'Учебный снимок · данные для разработки' : 'Источник · серверный снимок прогона'}</p></div>
-      <form onSubmit={selectRun}>
-        <label>Идентификатор прогона <input value={draft} onChange={(event) => setDraft(event.target.value)} required /></label>
-        <button type="submit" className="button primary" disabled={!online || !draft.trim()}>Открыть</button>
-      </form>
-    </header>
-    {shown && <>
-      <div className="analysis-current"><span>Прогон · {shown.snapshot.run_id}</span><button className="button secondary" type="button" onClick={refresh} disabled={state.kind === 'loading'}>Обновить снимок</button></div>
-      <p className="analysis-axis">Получен {format(shown.receivedAt)} · Бишкек</p>
-      <AnalysisCharts key={shown.snapshot.run_id} snapshot={shown.snapshot} network={runId && demo ? undefined : network} />
-    </>}
-    {state.kind !== 'ready' && <div className="analysis-status" role={state.kind === 'error' || state.kind === 'offline' ? 'alert' : 'status'}>
-      {state.kind === 'empty' && <p>Нет данных. Укажите идентификатор прогона, чтобы загрузить измерения.</p>}
-      {state.kind === 'loading' && <p>Загружаем снимок прогона…</p>}
-      {state.kind === 'offline' && <p>Соединение потеряно. Повторите запрос после восстановления связи.</p>}
-      {state.kind === 'error' && <p>{state.message}</p>}
-      {(state.kind === 'error' || state.kind === 'offline') && <button className="button secondary" type="button" disabled={!online} onClick={refresh}>Повторить</button>}
-    </div>}
+    <h2 id="analysis-title">Анализ</h2>
+    <p>Учебный снимок · данные для разработки</p>
+    {snapshot ? <AnalysisCharts snapshot={snapshot} network={network} />
+      : <p role={error ? 'alert' : 'status'}>{error ? 'Не удалось загрузить учебный снимок.' : 'Загружаем учебный снимок…'}</p>}
   </section>
 }

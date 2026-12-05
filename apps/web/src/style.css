@@ -217,3 +217,15 @@ main { max-width:1600px; margin:0 auto; padding:0 clamp(20px,4vw,56px) 24px; }
 @media (max-width:860px) {
   .workspace-grid { grid-template-columns:minmax(0,1fr); grid-template-areas:"decisions" "map"; }
 }
+
+.run-controls { align-items: flex-end; flex-wrap: wrap; }
+.run-fields { display: flex; align-items: end; flex-wrap: wrap; gap: 0.65rem; }
+.run-fields label { display: grid; gap: 0.25rem; min-width: 0; }
+.run-fields input, .run-fields select { min-height: 2.4rem; max-width: min(100%, 20rem); }
+.run-fields input[type="number"] { width: 7.5rem; }
+.run-connection { padding: 0.5rem 0; overflow-wrap: anywhere; }
+.comparison-workspace { padding: 1.25rem; overflow-wrap: anywhere; }
+.comparison-table { overflow-x: auto; }
+.comparison-table table { border-collapse: collapse; width: 100%; }
+.comparison-table caption { text-align: left; font-weight: 600; padding: 0.65rem 0; }
+.comparison-table th, .comparison-table td { text-align: left; border-bottom: 1px solid #d3ddda; padding: 0.7rem; }

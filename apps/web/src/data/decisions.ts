@@ -81,9 +81,8 @@ export function decisionHistory(events: RunEvent[], receipts: Decision[]) {
   return [...decisions.values()].sort((a, b) => Date.parse(b.decided_at) - Date.parse(a.decided_at))
 }
 
-export async function readDecisionJournal(api: DecisionsApi, runId: string) {
+export async function readDecisionJournal(api: DecisionsApi, runId: string, after = 0) {
   const events: RunEvent[] = []
-  let after = 0
   for (;;) {
     const page = await api.events(runId, after, 100)
     events.push(...page.items)

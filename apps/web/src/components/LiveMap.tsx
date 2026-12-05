@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import maplibregl, { type MapGeoJSONFeature } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import type { Snapshot } from '../api/types'
+import { numeric } from '../data/analysis'
 
 type Coordinate = [number, number]
 type FeatureCollection = { type: 'FeatureCollection'; features: Array<{ type: 'Feature'; id?: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }> }
 export type MapSelection = { kind: 'stop' | 'segment' | 'street'; title: string; subtitle: string; details: string[] }
+  | { kind: 'vehicle'; id: string }
 
 const DATA_ROOT = '/data/map'
 const LOAD_RATIOS = import.meta.env.DEV ? [0.34, 0.39, 0.48, 0.57, 0.71, 0.79, 0.88, 0.94, 0.97, 0.91, 0.76, 0.63, 0.55, 0.46] : []
@@ -60,7 +63,7 @@ function segmentsFrom(route: FeatureCollection, stops: FeatureCollection, demo: 
   }
 }
 
-function selectionFrom(feature: MapGeoJSONFeature): MapSelection {
+function selectionFrom(feature: MapGeoJSONFeature): Exclude<MapSelection, { kind: 'vehicle' }> {
   const properties = feature.properties as Record<string, unknown>
   if (feature.layer.id === 'stops') return {
     kind: 'stop',
@@ -86,12 +89,22 @@ function selectionFrom(feature: MapGeoJSONFeature): MapSelection {
   }
 }
 
-function popupHtml(feature: MapGeoJSONFeature) {
+function popupContent(feature: MapGeoJSONFeature) {
   const selected = selectionFrom(feature)
-  return `<strong>${selected.title}</strong><span>${selected.subtitle}</span>`
+  const content = document.createElement('div')
+  const title = document.createElement('strong')
+  const subtitle = document.createElement('span')
+  title.textContent = selected.title
+  subtitle.textContent = selected.subtitle
+  content.append(title, subtitle)
+  return content
 }
 
-export function LiveMap({ onSelection, demo }: { demo: boolean; onSelection: (selection: MapSelection) => void }) {
+export function LiveMap({ onSelection, demo, snapshot }: {
+  demo: boolean; snapshot?: Snapshot; onSelection: (selection: MapSelection) => void
+}) {
+  const mapRef = useRef<maplibregl.Map>()
+  const liveMarkers = useRef(new Map<string, maplibregl.Marker>())
   const containerRef = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
 
@@ -138,6 +151,7 @@ export function LiveMap({ onSelection, demo }: { demo: boolean; onSelection: (se
           ],
         },
       })
+      mapRef.current = map
       map.once('load', () => !disposed && setState('ready'))
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
       map.addControl(new maplibregl.AttributionControl({ compact: false, customAttribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a>' }), 'bottom-right')
@@ -178,7 +192,7 @@ export function LiveMap({ onSelection, demo }: { demo: boolean; onSelection: (se
         const feature = map?.queryRenderedFeatures(event.point, { layers: interactiveLayers })[0]
         if (!map) return
         map.getCanvas().style.cursor = feature ? 'pointer' : ''
-        if (feature) popup.setLngLat(event.lngLat).setHTML(popupHtml(feature)).addTo(map)
+        if (feature) popup.setLngLat(event.lngLat).setDOMContent(popupContent(feature)).addTo(map)
         else popup.remove()
       })
       map.on('click', (event) => {
@@ -193,9 +207,48 @@ export function LiveMap({ onSelection, demo }: { demo: boolean; onSelection: (se
       popup.remove()
       markers.forEach((marker) => marker.remove())
       labels.forEach((label) => label.remove())
+      liveMarkers.current.forEach((marker) => marker.remove())
+      liveMarkers.current.clear()
+      mapRef.current = undefined
       map?.remove()
     }
   }, [onSelection, demo])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || state !== 'ready') return
+    const markers = liveMarkers.current
+    const visible = new Set<string>()
+    for (const vehicle of snapshot?.vehicles ?? []) {
+      const { position, vehicle_id: id, capacity } = vehicle
+      if (!position || !Number.isFinite(position.longitude) || !Number.isFinite(position.latitude)) continue
+      visible.add(id)
+      let marker = markers.get(id)
+      if (!marker) {
+        const element = document.createElement('button')
+        element.type = 'button'
+        element.dataset.vehicleId = id
+        element.addEventListener('click', (event) => {
+          event.stopPropagation()
+          onSelection({ kind: 'vehicle', id })
+        })
+        marker = new maplibregl.Marker({ element, anchor: 'center' }).setLngLat([position.longitude, position.latitude]).addTo(map)
+        markers.set(id, marker)
+      }
+      const load = numeric(vehicle.load)
+      const ratio = load === null ? null : Math.round(load / capacity * 100)
+      const element = marker.getElement()
+      element.className = `bus-marker ${ratio !== null && ratio >= 90 ? 'critical' : ratio !== null && ratio >= 80 ? 'warning' : ''}`
+      element.textContent = ratio === null ? '—' : `${ratio}%`
+      element.setAttribute('aria-label', `Автобус ${id}, ${load === null ? 'загрузка неизвестна' : `${load} из ${capacity} пасс.`}`)
+      marker.setLngLat([position.longitude, position.latitude])
+    }
+    for (const [id, marker] of markers) {
+      if (visible.has(id)) continue
+      marker.remove()
+      markers.delete(id)
+    }
+  }, [onSelection, snapshot, state])
 
   return <div className="live-map-wrap">
     <div ref={containerRef} className="live-map" aria-label="Интерактивная карта учебного коридора Ак-Жар — улица Ибраимова" />

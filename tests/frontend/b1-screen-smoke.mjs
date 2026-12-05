@@ -24,3 +24,10 @@ for (const marker of ['b4-demo-decisions', 'b4-demo-decision-', 'b4-fixture-v1']
 for (const label of ['Решения диспетчера', 'Доказательства', 'История решений и исполнения', 'Подтвердить']) {
   assert.ok(bundle.includes(label), `В рабочей сборке отсутствует элемент панели решений: ${label}`)
 }
+
+for (const endpoint of ['/scenarios', '/runs', '/control', '/advance', '/snapshot', '/stream', '/recommendations', '/decisions', '/events?', '/comparisons']) {
+  assert.ok(bundle.includes(endpoint), `В рабочей сборке отсутствует API-маршрут: ${endpoint}`)
+}
+for (const label of ['Создать прогон', 'Сравнение завершённых прогонов', 'Затраты, автобусо-ч']) {
+  assert.ok(bundle.includes(label), `В рабочей сборке отсутствует элемент управления B5: ${label}`)
+}

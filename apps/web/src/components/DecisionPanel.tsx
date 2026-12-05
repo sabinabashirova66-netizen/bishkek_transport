@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ApiClient, ApiClientError } from '../api/client'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ApiClientError } from '../api/client'
 import type { Alert, DataValue, Decision, DecisionCreate, Network, Recommendation, RunEvent, Snapshot } from '../api/types'
 import { numeric } from '../data/analysis'
 import {
@@ -158,7 +158,6 @@ function Confirmation({ intent, busy, canSubmit, error, cancel, submit, restoreF
 type Requests = {
   revision: number
   recommendations: PromiseSettledResult<{ items: Recommendation[] }>
-  snapshot: PromiseSettledResult<Snapshot>
   journal: PromiseSettledResult<RunEvent[]>
 }
 
@@ -171,7 +170,14 @@ function loadError(error: unknown, unavailable: string, fallback: string) {
   return fallback
 }
 
-function DecisionRun({ api, runId, network, online }: { api: DecisionsApi; runId: string; network?: Network; online: boolean }) {
+function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
+  api: DecisionsApi; runId: string; network?: Network; online: boolean; sharedSnapshot?: Snapshot; demo: boolean
+}) {
+  const [demoSnapshot, setDemoSnapshot] = useState<Snapshot>()
+  const snapshot = demo ? demoSnapshot : sharedSnapshot
+  const journal = useRef<RunEvent[]>([])
+  const journalCursor = useRef(0)
+  const refreshQueued = useRef(false)
   const [revision, setRevision] = useState(0)
   const [requests, setRequests] = useState<Requests>()
   const [receipts, setReceipts] = useState<Decision[]>([])
@@ -196,15 +202,34 @@ function DecisionRun({ api, runId, network, online }: { api: DecisionsApi; runId
   useEffect(() => {
     if (!online) return
     let active = true
-    Promise.allSettled([api.recommendations(runId), api.snapshot(runId), readDecisionJournal(api, runId)])
-      .then(([recommendations, snapshot, journal]) => {
-        if (active) setRequests({ revision, recommendations, snapshot, journal })
-      })
-    return () => { active = false }
-  }, [api, online, runId, revision])
+    let loading = false
+    const sync = async () => {
+      if (!active || loading) return
+      loading = true
+      refreshQueued.current = false
+      const [recommendations, history, fixture] = await Promise.allSettled([
+        api.recommendations(runId),
+        readDecisionJournal(api, runId, journalCursor.current),
+        demo ? api.snapshot(runId) : undefined,
+      ])
+      loading = false
+      if (!active) return
+      if (history.status === 'fulfilled') {
+        journal.current = [...journal.current, ...history.value]
+        for (const event of history.value) journalCursor.current = Math.max(journalCursor.current, event.sequence)
+      }
+      if (fixture.status === 'fulfilled' && fixture.value) setDemoSnapshot(fixture.value)
+      setRequests({ revision, recommendations, journal: history.status === 'rejected' && !journal.current.length
+        ? history : { status: 'fulfilled', value: journal.current } })
+    }
+    void sync()
+    const timer = window.setInterval(() => { if (refreshQueued.current) void sync() }, 500)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [api, demo, online, runId, revision])
+
+  useEffect(() => { refreshQueued.current = true }, [sharedSnapshot])
 
   const loading = online && requests?.revision !== revision
-  const snapshot = requests?.snapshot.status === 'fulfilled' ? requests.snapshot.value : undefined
   const items = requests?.recommendations.status === 'fulfilled' ? requests.recommendations.value.items : []
   const events = requests?.journal.status === 'fulfilled' ? requests.journal.value : []
   const history = decisionHistory(events, receipts)
@@ -212,11 +237,11 @@ function DecisionRun({ api, runId, network, online }: { api: DecisionsApi; runId
   const statusOf: StatusOf = (item) => {
     if (history.some((entry) => entry.recommendation_id === item.id)) return 'decided'
     if (expired.includes(item.id)) return 'expired'
-    return recommendationStatus(item, snapshot)
+    return recommendationStatus(item, demo ? snapshot : undefined)
   }
   const disabled = !online || loading || busy
   const selected = intent && items.find((item) => item.id === intent.item.id)
-  const canSubmit = Boolean(selected && statusOf(selected) === 'available')
+  const canSubmit = Boolean(dialogError || selected && statusOf(selected) === 'available')
 
   function confirm(item: Recommendation, choice: Intent['choice'], trigger: HTMLButtonElement) {
     if (disabled || statusOf(item) !== 'available') return
@@ -227,8 +252,8 @@ function DecisionRun({ api, runId, network, online }: { api: DecisionsApi; runId
   }
 
   async function submit() {
-    if (!intent || !selected || disabled || !canSubmit) return
-    const request = submitDecision(runId, selected, intent.choice, snapshot)
+    if (!intent || disabled || !canSubmit) return
+    const request = submitDecision(runId, dialogError ? intent.item : selected ?? intent.item, intent.choice, demo && !dialogError ? snapshot : undefined)
     if (!request) return
     setBusy(true)
     setDialogError(undefined)
@@ -259,13 +284,11 @@ function DecisionRun({ api, runId, network, online }: { api: DecisionsApi; runId
       <button type="button" className="button secondary" disabled={disabled} onClick={refresh}>Обновить</button>
     </div>
     {!online && <p role="alert">Соединение потеряно. Отправка решений приостановлена.</p>}
-    {loading && <p role="status">Обновляем рекомендации, снимок и журнал…</p>}
+    {loading && <p role="status">Обновляем рекомендации и журнал…</p>}
     {feedback && <p className="decision-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
     <h3 id="decision-problems" tabIndex={-1}>Проблемы и варианты</h3>
     {requests?.recommendations.status === 'rejected' && <p role="alert">{loadError(requests.recommendations.reason,
       'Сервер пока не предоставляет рекомендации.', 'Не удалось загрузить рекомендации.')}</p>}
-    {requests?.snapshot.status === 'rejected' && <p role="alert">{loadError(requests.snapshot.reason,
-      'Сервер пока не предоставляет снимки прогона.', 'Не удалось загрузить доказательства из снимка.')}</p>}
     {requests?.recommendations.status === 'fulfilled' && !items.length && <p>Актуальных рекомендаций нет.</p>}
     <DecisionOptions items={items} snapshot={snapshot} network={network} statusOf={statusOf} disabled={disabled} confirm={confirm} />
     <section className="decision-journal" aria-labelledby="decision-journal-title">
@@ -288,13 +311,11 @@ function DecisionRun({ api, runId, network, online }: { api: DecisionsApi; runId
 
 type Demo = { api: DecisionsApi; runId: string }
 
-export function DecisionPanel({ demo, network, online }: { demo: boolean; network?: Network; online: boolean }) {
-  const client = useMemo(() => new ApiClient(import.meta.env.VITE_API_URL || '/api/v1'), [])
-  const [runId, setRunId] = useState(() => new URLSearchParams(window.location.search).get('run_id')?.trim() ?? '')
-  const [draft, setDraft] = useState(runId)
+export function DecisionPanel({ api, runId, snapshot, demo, network, online }: {
+  api: DecisionsApi; runId: string; snapshot?: Snapshot; demo: boolean; network?: Network; online: boolean
+}) {
   const [fixture, setFixture] = useState<Demo>()
   const [fixtureError, setFixtureError] = useState(false)
-  const [runSelection, setRunSelection] = useState(0)
 
   useEffect(() => {
     if (import.meta.env.DEV && demo && network) {
@@ -308,29 +329,14 @@ export function DecisionPanel({ demo, network, online }: { demo: boolean; networ
     }
   }, [demo, network])
 
-  function selectRun(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const id = draft.trim()
-    if (!id || id === runId) return
-    setRunId(id)
-    setRunSelection((value) => value + 1)
-    const url = new URL(window.location.href)
-    url.searchParams.set('run_id', id)
-    window.history.replaceState(null, '', url)
-  }
-
-  const source = runId ? { runId, api: client } : fixture
+  const source = runId ? { runId, api } : fixture
   return <aside className="recommendation-card" aria-labelledby="recommendation-title">
     <header className="card-heading"><div><h2 id="recommendation-title">Решения диспетчера</h2>
-      <p>{!runId && demo ? 'Учебный прогон · данные для разработки' : 'Рекомендации и журнал прогона'}</p>
+      <p>{demo ? 'Учебный прогон · данные для разработки' : 'Рекомендации и журнал прогона'}</p>
     </div></header>
-    <form className="decision-run-form" onSubmit={selectRun}>
-      <label>Идентификатор прогона<input value={draft} onChange={(event) => setDraft(event.target.value)} required /></label>
-      <button type="submit" className="button secondary" disabled={!online || !draft.trim() || draft.trim() === runId}>Открыть</button>
-    </form>
-    {source ? <DecisionRun key={runSelection} {...source} online={online} network={runId && demo ? undefined : network} />
+    {source ? <DecisionRun key={source.runId} {...source} online={online} network={network} sharedSnapshot={snapshot} demo={demo} />
       : <div className="decisions-body" role={fixtureError ? 'alert' : 'status'}>
-        {fixtureError ? 'Не удалось загрузить учебный прогон.' : demo ? 'Загружаем учебный прогон…' : 'Укажите идентификатор прогона, чтобы получить рекомендации.'}
+        {fixtureError ? 'Не удалось загрузить учебный прогон.' : demo ? 'Загружаем учебный прогон…' : 'Откройте прогон, чтобы получить рекомендации.'}
       </div>}
   </aside>
 }
