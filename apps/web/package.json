@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
     "lint": "eslint .",
-    "check": "npm run lint && npm run typecheck && npm run build"
+    "smoke:source": "node ../../tests/frontend/b1-source-smoke.mjs",
+    "smoke:screen": "node ../../tests/frontend/b1-screen-smoke.mjs",
+    "check": "npm run smoke:source && npm run lint && npm run typecheck && npm run build && npm run smoke:screen"
   },
   "dependencies": {
     "react": "18.3.1",
