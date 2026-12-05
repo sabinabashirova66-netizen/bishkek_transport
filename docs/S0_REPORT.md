@@ -2,33 +2,27 @@
 
 ## Готово
 
-- Каркас FastAPI и React/TypeScript/Vite, миграция БД и идемпотентный seed учебного сценария.
-- Контракт `contracts/openapi.yaml` с DTO, состояниями, ошибками, SSE, правилами качества данных и тремя примерами. Только `/api/v1/health` реализован; другие маршруты отвечают 501.
-- Docker Compose для PostgreSQL, API и UI; локальные инструкции и CI для backend и frontend.
-- Источники и статус будущих геоданных указаны в `data/SOURCES.md`.
+- Русский стартовый экран React/TypeScript/Vite и FastAPI с проверкой соединения с БД на `GET /api/v1/health`. Остальные маршруты S0 возвращают договорённый ответ 501.
+- Замороженный `contracts/openapi.yaml` фиксирует DTO, состояния прогонов, ошибки, правила качества данных и SSE. Три синтетических JSON-примера лежат в `contracts/examples/`.
+- Docker Compose, локальный запуск из README, миграция `0001` и идемпотентный seed учебного сценария. Каталог будущих источников геоданных находится в `data/SOURCES.md`.
+- Общая база находится в ветке `main`. Начальный коммит — `99942bd`. Проверка mypy в CI запускается по имени пакета `apps.api`.
 
 ## Проверки
 
-- `py -3.12 -m contracts.build_openapi --check` — успешно.
-- `py -3.12 -m pytest tests/backend -q` — 3 теста успешно.
-- Валидация OpenAPI через `openapi-spec-validator` — успешно.
-- `npm run lint`, `npm run typecheck` — успешно.
-- `docker compose config --quiet` — успешно.
-- `npm run build` — не завершился: в этой управляемой среде запуск процесса esbuild блокируется `spawn EPERM`.
-- Docker smoke — не запускался: Docker daemon недоступен.
-- Ruff и mypy локально не запускались: пакеты отсутствуют, установка Python-зависимостей заблокирована `PIP_NO_INDEX=1`; CI для них настроен.
+- `python -m pytest tests/backend -q` — 3 теста прошли. Было одно предупреждение Starlette о псевдониме AnyIO.
+- `python -m contracts.build_openapi --check`, `python -m ruff check apps/api contracts tests/backend db` и `python -m mypy -p apps.api --ignore-missing-imports` — успешно.
+- В чистой копии `apps/web` прошли `npm ci --prefer-offline --no-audit` и `npm run check`: ESLint, TypeScript и production-сборка Vite.
+- На PostgreSQL 16.16 прошли миграция чистой БД, два запуска seed, запрос health и проверка ответа 501. Комплексный запуск через Compose не проверен в этой среде, где отсутствует Docker CLI.
+- Симулятор, картография и рабочие операции диспетчера относятся к следующим сессиям.
 
-## Git и передача
+## Передача разработчику Б
 
-Ветка `main` и каталог `.git` созданы, но коммита пока нет: запись `.git/index.lock` запрещена правами текущей среды. Попытка запросить расширенное разрешение отклонена автоматической политикой. Remote не задан. После разрешения записи в `.git` выполнить из корня:
+После получения доступа к общему репозиторию разработчик Б клонирует `main` в отдельную папку, читает ТЗ и контракт и открывает свою ветку для B1.
 
 ```powershell
-git add -A
-git diff --cached --check
-git commit -m "Create S0 monorepo foundation and freeze API contract"
-$remoteUrl = Read-Host 'URL общего репозитория'
-git remote add origin $remoteUrl
-git push -u origin main
+git clone --branch main https://github.com/sabinabashirova66-netizen/bishkek_transport.git
+cd bishkek_transport
+git switch -c b/b1
 ```
 
-После публикации Б выполняет `git clone 'URL_общего_репозитория'` с фактическим URL, читает ТЗ, контракт и этот отчёт, затем начинает B1 в собственной ветке. До публикации B1 на другом компьютере не начинать.
+Готовый промт A1 расположен в разделе 10 ТЗ, промт B1 — в разделе 11.
