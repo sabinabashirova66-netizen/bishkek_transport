@@ -1,0 +1,11 @@
+{
+  "status": "illustrative",
+  "version": "a1-v1",
+  "route_id": "route-31-provisional",
+  "capacity": 70,
+  "demand_passengers_per_hour": 400,
+  "cycle_minutes": 84,
+  "active_vehicles": 7,
+  "reserve_vehicles": 1,
+  "planning_load_ratio": 0.85
+}

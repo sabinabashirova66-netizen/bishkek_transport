@@ -1,12 +1,13 @@
-"""S0 API shell. Only health is live; other operations return explicit 501."""
+"""API v1 for the network, scenario catalog and dispatcher operations."""
 
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import text
-from typing import NoReturn
+from typing import Any, NoReturn
 
-from apps.api.database import engine
+from apps.api.catalog import read_network, read_scenarios
+from apps.api.database import SessionLocal, engine
 from apps.api.schemas import (
     AdvanceRequest, ApiError, Comparison, ComparisonCreate, ControlRequest,
     Decision, DecisionCreate, EventPage, Health, Network, RecommendationList,
@@ -17,8 +18,12 @@ app = FastAPI(
     title="Ак-Жар · диспетчерская API", version="1.0.0",
     responses={422: {"model": ApiError, "description": "Ошибка проверки запроса"}},
 )
-PENDING = {501: {"model": ApiError, "description": "Операция появится в A1–A5"}}
-ERRORS = {404: {"model": ApiError}, 409: {"model": ApiError}, 422: {"model": ApiError}}
+PENDING: dict[int | str, dict[str, Any]] = {
+    501: {"model": ApiError, "description": "Операция появится в A1–A5"}
+}
+ERRORS: dict[int | str, dict[str, Any]] = {
+    404: {"model": ApiError}, 409: {"model": ApiError}, 422: {"model": ApiError}
+}
 
 
 @app.exception_handler(HTTPException)
@@ -41,7 +46,7 @@ async def validation_error(_request, exc: RequestValidationError) -> JSONRespons
 
 
 def pending() -> NoReturn:
-    raise HTTPException(501, "Операция ещё не реализована в S0")
+    raise HTTPException(501, "Операция ещё не реализована")
 
 
 @app.get("/api/v1/health", response_model=Health, tags=["system"])
@@ -56,12 +61,14 @@ def health() -> Health:
 
 @app.get("/api/v1/network", response_model=Network, responses=PENDING, tags=["network"])
 def network() -> Network:
-    pending()
+    with SessionLocal() as session:
+        return read_network(session)
 
 
 @app.get("/api/v1/scenarios", response_model=ScenarioCatalog, responses=PENDING, tags=["scenarios"])
 def scenarios() -> ScenarioCatalog:
-    pending()
+    with SessionLocal() as session:
+        return read_scenarios(session)
 
 
 @app.post("/api/v1/runs", response_model=Run, status_code=201, responses={**PENDING, **ERRORS}, tags=["runs"])
