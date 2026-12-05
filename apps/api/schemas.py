@@ -1,0 +1,278 @@
+"""Public API v1 DTOs. Never import simulator private state here."""
+
+from datetime import datetime
+from enum import Enum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Policy(str, Enum):
+    FIXED = "FIXED"
+    HEADWAY = "HEADWAY"
+    CAPACITY_AWARE = "CAPACITY_AWARE"
+
+
+class RunStatus(str, Enum):
+    created = "created"
+    running = "running"
+    paused = "paused"
+    completed = "completed"
+    failed = "failed"
+
+
+class ValueStatus(str, Enum):
+    measured = "measured"
+    estimated = "estimated"
+    unavailable = "unavailable"
+
+
+class Confidence(str, Enum):
+    high = "high"
+    medium = "medium"
+    low = "low"
+    insufficient_data = "insufficient_data"
+
+
+class DataValue(BaseModel):
+    value: float | None = None
+    unit: str
+    status: ValueStatus
+    confidence: Confidence
+    source: str | None = None
+    observed_at: datetime | None = None
+    lower: float | None = None
+    upper: float | None = None
+    censored: bool = False
+
+
+class Position(BaseModel):
+    longitude: float = Field(ge=-180, le=180)
+    latitude: float = Field(ge=-90, le=90)
+
+
+class Stop(BaseModel):
+    id: str
+    name: str
+    position: Position
+    provenance: Literal["verified", "scenario"]
+
+
+class RouteStop(BaseModel):
+    stop_id: str
+    sequence: int = Field(ge=0)
+
+
+class Route(BaseModel):
+    id: str
+    name: str
+    direction_id: str
+    stop_sequence: list[RouteStop]
+    geometry: dict[str, Any] | None = None
+    provenance: Literal["verified", "scenario"]
+
+
+class Network(BaseModel):
+    version: str
+    stops: list[Stop]
+    routes: list[Route]
+    road_segments: dict[str, Any] | None = None
+    approved_turnbacks: list[str]
+    attribution: str
+
+
+class Scenario(BaseModel):
+    id: str
+    title: str
+    description: str
+    route_id: str
+    time_zone: Literal["Asia/Bishkek"] = "Asia/Bishkek"
+    config_version: str
+    illustrative: bool = True
+    parameter_labels: dict[str, str] = Field(default_factory=dict)
+
+
+class ScenarioCatalog(BaseModel):
+    items: list[Scenario]
+
+
+class RunCreate(BaseModel):
+    scenario_id: str
+    policy: Policy
+    seed: int
+    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict)
+
+
+class Run(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    scenario_id: str
+    policy: Policy
+    seed: int
+    status: RunStatus
+    created_at: datetime
+    simulation_time: datetime | None = None
+    model_version: str
+    config_version: str
+    manifest_hash: str | None = None
+    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict)
+    speed: float = Field(default=1, gt=0)
+
+
+class AdvanceRequest(BaseModel):
+    simulation_seconds: int = Field(ge=1, le=3600)
+
+
+class ControlRequest(BaseModel):
+    action: Literal["run", "pause", "resume"]
+    speed: float | None = Field(default=None, gt=0, le=100)
+
+
+class VehicleState(BaseModel):
+    vehicle_id: str
+    trip_id: str | None = None
+    position: Position | None = None
+    position_quality: Confidence
+    load: DataValue
+    capacity: int = Field(gt=0)
+    next_stop_id: str | None = None
+
+
+class StopMeasurement(BaseModel):
+    vehicle_id: str
+    trip_id: str
+    stop_id: str
+    arrival_at: datetime
+    boardings: DataValue
+    alightings: DataValue
+    load_after: DataValue
+    headway_minutes: DataValue
+
+
+class DemandEstimate(BaseModel):
+    stop_id: str
+    direction_id: str
+    window_start: datetime
+    window_end: datetime
+    passengers_per_hour: DataValue
+    sample_count: int = Field(ge=0)
+    basis: str
+
+
+class Alert(BaseModel):
+    id: str
+    kind: Literal["HEADWAY_IRREGULARITY", "CAPACITY_RISK", "DATA_QUALITY"]
+    severity: Literal["info", "warning", "critical"]
+    message: str
+    evidence_ids: list[str]
+
+
+class Snapshot(BaseModel):
+    run_id: str
+    sequence: int = Field(ge=0)
+    status: RunStatus
+    simulation_time: datetime
+    vehicles: list[VehicleState]
+    measurements: list[StopMeasurement]
+    estimates: list[DemandEstimate]
+    alerts: list[Alert]
+    data_quality: Confidence
+
+
+class Forecast(BaseModel):
+    headway_minutes: DataValue | None = None
+    load_ratio: DataValue | None = None
+    capacity_risk: DataValue | None = None
+    in_vehicle_delay_minutes: DataValue | None = None
+
+
+class Recommendation(BaseModel):
+    id: str
+    run_id: str
+    kind: Literal[
+        "NO_ACTION", "HOLD", "DISPATCH_RESERVE", "PLAN_FREQUENCY_CHANGE",
+        "SHORT_TURN", "PLAN_FEEDER"
+    ]
+    status: Literal["available", "unavailable", "expired", "decided"]
+    reason: str
+    evidence_ids: list[str]
+    forecast: Forecast | None = None
+    constraints: list[str]
+    unavailable_reason: str | None = None
+    calculation_version: str
+    expires_at: datetime
+
+
+class RecommendationList(BaseModel):
+    items: list[Recommendation]
+
+
+class DecisionCreate(BaseModel):
+    recommendation_id: str
+    choice: Literal["accept", "reject"]
+    reason: str | None = None
+    actor: str
+
+
+class Decision(BaseModel):
+    id: str
+    run_id: str
+    recommendation_id: str
+    choice: Literal["accept", "reject"]
+    reason: str | None = None
+    actor: str
+    decided_at: datetime
+    execution_status: Literal["not_applicable", "pending", "applied", "failed"]
+
+
+class RunEvent(BaseModel):
+    sequence: int = Field(ge=1)
+    run_id: str
+    occurred_at: datetime
+    kind: str
+    payload: dict[str, Any]
+
+
+class EventPage(BaseModel):
+    items: list[RunEvent]
+    next_after: int | None = None
+
+
+class RunMetrics(BaseModel):
+    run_id: str
+    completed_at: datetime
+    mean_wait_minutes: float
+    p90_wait_minutes: float
+    missed_first_boarding_ratio: float
+    passenger_wait_minutes: float
+    overloaded_trip_count: int
+    mean_headway_minutes: float
+    p95_headway_minutes: float
+    bus_hours: float
+    decision_rejection_count: int
+
+
+class ComparisonCreate(BaseModel):
+    run_ids: list[str] = Field(min_length=2)
+
+
+class Comparison(BaseModel):
+    id: str
+    scenario_id: str
+    seed: int
+    manifest_hash: str
+    comparable: bool
+    runs: list[RunMetrics]
+    warning: str | None = None
+
+
+class Health(BaseModel):
+    status: Literal["ok", "degraded"]
+    database: Literal["ok", "unavailable"]
+
+
+class ApiError(BaseModel):
+    code: str
+    message: str
+    details: dict[str, Any] | None = None

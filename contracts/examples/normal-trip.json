@@ -1,0 +1,21 @@
+{
+  "run_id": "example-normal",
+  "sequence": 12,
+  "status": "running",
+  "simulation_time": "2026-12-05T01:15:00Z",
+  "vehicles": [{
+    "vehicle_id": "bus-01", "trip_id": "trip-01",
+    "position": null, "position_quality": "insufficient_data",
+    "load": {"value": 24, "unit": "passengers", "status": "measured", "confidence": "high", "source": "door_counters"},
+    "capacity": 70, "next_stop_id": "stop-provisional-02"
+  }],
+  "measurements": [{
+    "vehicle_id": "bus-01", "trip_id": "trip-01", "stop_id": "stop-provisional-01", "arrival_at": "2026-12-05T01:14:00Z",
+    "boardings": {"value": 18, "unit": "passengers", "status": "measured", "confidence": "high", "source": "door_counters"},
+    "alightings": {"value": 3, "unit": "passengers", "status": "measured", "confidence": "high", "source": "door_counters"},
+    "load_after": {"value": 24, "unit": "passengers", "status": "measured", "confidence": "high", "source": "derived_from_counters"},
+    "headway_minutes": {"value": 11.5, "unit": "minutes", "status": "measured", "confidence": "high", "source": "GPS"}
+  }],
+  "estimates": [], "alerts": [], "data_quality": "high",
+  "_note": "Иллюстрация формата; числа не являются измерениями Бишкека."
+}

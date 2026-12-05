@@ -1,0 +1,24 @@
+{
+  "run_id": "example-overload", "sequence": 28, "status": "running",
+  "simulation_time": "2026-12-05T01:45:00Z",
+  "vehicles": [{
+    "vehicle_id": "bus-02", "trip_id": "trip-09", "position": null, "position_quality": "insufficient_data",
+    "load": {"value": 70, "unit": "passengers", "status": "measured", "confidence": "high", "source": "door_counters"},
+    "capacity": 70, "next_stop_id": "stop-provisional-03"
+  }],
+  "measurements": [{
+    "vehicle_id": "bus-02", "trip_id": "trip-09", "stop_id": "stop-provisional-02", "arrival_at": "2026-12-05T01:44:00Z",
+    "boardings": {"value": 2, "unit": "passengers", "status": "measured", "confidence": "high", "source": "door_counters", "censored": true},
+    "alightings": {"value": 2, "unit": "passengers", "status": "measured", "confidence": "high", "source": "door_counters"},
+    "load_after": {"value": 70, "unit": "passengers", "status": "measured", "confidence": "high", "source": "derived_from_counters"},
+    "headway_minutes": {"value": 12, "unit": "minutes", "status": "measured", "confidence": "high", "source": "GPS"}
+  }],
+  "estimates": [{
+    "stop_id": "stop-provisional-02", "direction_id": "akzhar-to-ibraimova",
+    "window_start": "2026-12-05T01:30:00Z", "window_end": "2026-12-05T01:45:00Z",
+    "passengers_per_hour": {"value": null, "unit": "passengers/hour", "status": "unavailable", "confidence": "insufficient_data", "censored": true},
+    "sample_count": 0, "basis": "Нет некритической истории; точный спрос неизвестен"
+  }],
+  "alerts": [{"id": "alert-01", "kind": "CAPACITY_RISK", "severity": "warning", "message": "Автобус заполнен; возможен необслуженный спрос", "evidence_ids": ["trip-09"]}],
+  "data_quality": "medium", "_note": "Иллюстрация формата; скрытая очередь не раскрывается."
+}

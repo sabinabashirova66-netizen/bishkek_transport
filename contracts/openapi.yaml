@@ -1,0 +1,1611 @@
+openapi: 3.1.0
+info:
+  title: Ак-Жар · диспетчерская API
+  version: 1.0.0
+  description: Контракт v1 для параллельной работы. В S0 реализован только health; остальные операции возвращают 501 до сессий
+    A1–A5. Время передаётся в UTC, интерфейс показывает Asia/Bishkek. Скрытая очередь и пассажиры симулятора отсутствуют в
+    оперативных DTO.
+paths:
+  /api/v1/health:
+    get:
+      tags:
+      - system
+      summary: Health
+      operationId: health_api_v1_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/network:
+    get:
+      tags:
+      - network
+      summary: Network
+      operationId: network_api_v1_network_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Network'
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/scenarios:
+    get:
+      tags:
+      - scenarios
+      summary: Scenarios
+      operationId: scenarios_api_v1_scenarios_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScenarioCatalog'
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/runs:
+    post:
+      tags:
+      - runs
+      summary: Create Run
+      operationId: create_run_api_v1_runs_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/runs/{run_id}/advance:
+    post:
+      tags:
+      - runs
+      summary: Advance
+      operationId: advance_api_v1_runs__run_id__advance_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdvanceRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/control:
+    post:
+      tags:
+      - runs
+      summary: Control
+      operationId: control_api_v1_runs__run_id__control_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/snapshot:
+    get:
+      tags:
+      - runs
+      summary: Snapshot
+      operationId: snapshot_api_v1_runs__run_id__snapshot_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/stream:
+    get:
+      tags:
+      - runs
+      summary: Stream
+      operationId: stream_api_v1_runs__run_id__stream_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: Last-Event-ID
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Last-Event-Id
+      responses:
+        '200':
+          description: 'SSE: id=sequence, event=run_event, data=RunEvent JSON. Last-Event-ID resumes after the given sequence.'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/recommendations:
+    get:
+      tags:
+      - recommendations
+      summary: Recommendations
+      operationId: recommendations_api_v1_runs__run_id__recommendations_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationList'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/decisions:
+    post:
+      tags:
+      - decisions
+      summary: Decision
+      operationId: decision_api_v1_runs__run_id__decisions_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/events:
+    get:
+      tags:
+      - runs
+      summary: Events
+      operationId: events_api_v1_runs__run_id__events_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: After
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/metrics:
+    get:
+      tags:
+      - runs
+      summary: Metrics
+      operationId: metrics_api_v1_runs__run_id__metrics_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunMetrics'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/comparisons:
+    post:
+      tags:
+      - comparisons
+      summary: Comparison
+      operationId: comparison_api_v1_comparisons_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComparisonCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comparison'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+components:
+  schemas:
+    AdvanceRequest:
+      properties:
+        simulation_seconds:
+          type: integer
+          maximum: 3600.0
+          minimum: 1.0
+          title: Simulation Seconds
+      type: object
+      required:
+      - simulation_seconds
+      title: AdvanceRequest
+    Alert:
+      properties:
+        id:
+          type: string
+          title: Id
+        kind:
+          type: string
+          enum:
+          - HEADWAY_IRREGULARITY
+          - CAPACITY_RISK
+          - DATA_QUALITY
+          title: Kind
+        severity:
+          type: string
+          enum:
+          - info
+          - warning
+          - critical
+          title: Severity
+        message:
+          type: string
+          title: Message
+        evidence_ids:
+          items:
+            type: string
+          type: array
+          title: Evidence Ids
+      type: object
+      required:
+      - id
+      - kind
+      - severity
+      - message
+      - evidence_ids
+      title: Alert
+    ApiError:
+      properties:
+        code:
+          type: string
+          title: Code
+        message:
+          type: string
+          title: Message
+        details:
+          anyOf:
+          - type: object
+          - type: 'null'
+          title: Details
+      type: object
+      required:
+      - code
+      - message
+      title: ApiError
+    Comparison:
+      properties:
+        id:
+          type: string
+          title: Id
+        scenario_id:
+          type: string
+          title: Scenario Id
+        seed:
+          type: integer
+          title: Seed
+        manifest_hash:
+          type: string
+          title: Manifest Hash
+        comparable:
+          type: boolean
+          title: Comparable
+        runs:
+          items:
+            $ref: '#/components/schemas/RunMetrics'
+          type: array
+          title: Runs
+        warning:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Warning
+      type: object
+      required:
+      - id
+      - scenario_id
+      - seed
+      - manifest_hash
+      - comparable
+      - runs
+      title: Comparison
+    ComparisonCreate:
+      properties:
+        run_ids:
+          items:
+            type: string
+          type: array
+          minItems: 2
+          title: Run Ids
+      type: object
+      required:
+      - run_ids
+      title: ComparisonCreate
+    Confidence:
+      type: string
+      enum:
+      - high
+      - medium
+      - low
+      - insufficient_data
+      title: Confidence
+    ControlRequest:
+      properties:
+        action:
+          type: string
+          enum:
+          - run
+          - pause
+          - resume
+          title: Action
+        speed:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Speed
+      type: object
+      required:
+      - action
+      title: ControlRequest
+    DataValue:
+      properties:
+        value:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Value
+        unit:
+          type: string
+          title: Unit
+        status:
+          $ref: '#/components/schemas/ValueStatus'
+        confidence:
+          $ref: '#/components/schemas/Confidence'
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
+        observed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Observed At
+        lower:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lower
+        upper:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Upper
+        censored:
+          type: boolean
+          title: Censored
+          default: false
+      type: object
+      required:
+      - unit
+      - status
+      - confidence
+      title: DataValue
+    Decision:
+      properties:
+        id:
+          type: string
+          title: Id
+        run_id:
+          type: string
+          title: Run Id
+        recommendation_id:
+          type: string
+          title: Recommendation Id
+        choice:
+          type: string
+          enum:
+          - accept
+          - reject
+          title: Choice
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+        actor:
+          type: string
+          title: Actor
+        decided_at:
+          type: string
+          format: date-time
+          title: Decided At
+        execution_status:
+          type: string
+          enum:
+          - not_applicable
+          - pending
+          - applied
+          - failed
+          title: Execution Status
+      type: object
+      required:
+      - id
+      - run_id
+      - recommendation_id
+      - choice
+      - actor
+      - decided_at
+      - execution_status
+      title: Decision
+    DecisionCreate:
+      properties:
+        recommendation_id:
+          type: string
+          title: Recommendation Id
+        choice:
+          type: string
+          enum:
+          - accept
+          - reject
+          title: Choice
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+        actor:
+          type: string
+          title: Actor
+      type: object
+      required:
+      - recommendation_id
+      - choice
+      - actor
+      title: DecisionCreate
+    DemandEstimate:
+      properties:
+        stop_id:
+          type: string
+          title: Stop Id
+        direction_id:
+          type: string
+          title: Direction Id
+        window_start:
+          type: string
+          format: date-time
+          title: Window Start
+        window_end:
+          type: string
+          format: date-time
+          title: Window End
+        passengers_per_hour:
+          $ref: '#/components/schemas/DataValue'
+        sample_count:
+          type: integer
+          minimum: 0.0
+          title: Sample Count
+        basis:
+          type: string
+          title: Basis
+      type: object
+      required:
+      - stop_id
+      - direction_id
+      - window_start
+      - window_end
+      - passengers_per_hour
+      - sample_count
+      - basis
+      title: DemandEstimate
+    EventPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/RunEvent'
+          type: array
+          title: Items
+        next_after:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Next After
+      type: object
+      required:
+      - items
+      title: EventPage
+    Forecast:
+      properties:
+        headway_minutes:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
+        load_ratio:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
+        capacity_risk:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
+        in_vehicle_delay_minutes:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
+      type: object
+      title: Forecast
+    Health:
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - degraded
+          title: Status
+        database:
+          type: string
+          enum:
+          - ok
+          - unavailable
+          title: Database
+      type: object
+      required:
+      - status
+      - database
+      title: Health
+    Network:
+      properties:
+        version:
+          type: string
+          title: Version
+        stops:
+          items:
+            $ref: '#/components/schemas/Stop'
+          type: array
+          title: Stops
+        routes:
+          items:
+            $ref: '#/components/schemas/Route'
+          type: array
+          title: Routes
+        road_segments:
+          anyOf:
+          - type: object
+          - type: 'null'
+          title: Road Segments
+        approved_turnbacks:
+          items:
+            type: string
+          type: array
+          title: Approved Turnbacks
+        attribution:
+          type: string
+          title: Attribution
+      type: object
+      required:
+      - version
+      - stops
+      - routes
+      - approved_turnbacks
+      - attribution
+      title: Network
+    Policy:
+      type: string
+      enum:
+      - FIXED
+      - HEADWAY
+      - CAPACITY_AWARE
+      title: Policy
+    Position:
+      properties:
+        longitude:
+          type: number
+          maximum: 180.0
+          minimum: -180.0
+          title: Longitude
+        latitude:
+          type: number
+          maximum: 90.0
+          minimum: -90.0
+          title: Latitude
+      type: object
+      required:
+      - longitude
+      - latitude
+      title: Position
+    Recommendation:
+      properties:
+        id:
+          type: string
+          title: Id
+        run_id:
+          type: string
+          title: Run Id
+        kind:
+          type: string
+          enum:
+          - NO_ACTION
+          - HOLD
+          - DISPATCH_RESERVE
+          - PLAN_FREQUENCY_CHANGE
+          - SHORT_TURN
+          - PLAN_FEEDER
+          title: Kind
+        status:
+          type: string
+          enum:
+          - available
+          - unavailable
+          - expired
+          - decided
+          title: Status
+        reason:
+          type: string
+          title: Reason
+        evidence_ids:
+          items:
+            type: string
+          type: array
+          title: Evidence Ids
+        forecast:
+          anyOf:
+          - $ref: '#/components/schemas/Forecast'
+          - type: 'null'
+        constraints:
+          items:
+            type: string
+          type: array
+          title: Constraints
+        unavailable_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Unavailable Reason
+        calculation_version:
+          type: string
+          title: Calculation Version
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - id
+      - run_id
+      - kind
+      - status
+      - reason
+      - evidence_ids
+      - constraints
+      - calculation_version
+      - expires_at
+      title: Recommendation
+    RecommendationList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Recommendation'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: RecommendationList
+    Route:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        direction_id:
+          type: string
+          title: Direction Id
+        stop_sequence:
+          items:
+            $ref: '#/components/schemas/RouteStop'
+          type: array
+          title: Stop Sequence
+        geometry:
+          anyOf:
+          - type: object
+          - type: 'null'
+          title: Geometry
+        provenance:
+          type: string
+          enum:
+          - verified
+          - scenario
+          title: Provenance
+      type: object
+      required:
+      - id
+      - name
+      - direction_id
+      - stop_sequence
+      - provenance
+      title: Route
+    RouteStop:
+      properties:
+        stop_id:
+          type: string
+          title: Stop Id
+        sequence:
+          type: integer
+          minimum: 0.0
+          title: Sequence
+      type: object
+      required:
+      - stop_id
+      - sequence
+      title: RouteStop
+    Run:
+      properties:
+        id:
+          type: string
+          title: Id
+        scenario_id:
+          type: string
+          title: Scenario Id
+        policy:
+          $ref: '#/components/schemas/Policy'
+        seed:
+          type: integer
+          title: Seed
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        simulation_time:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Simulation Time
+        model_version:
+          type: string
+          title: Model Version
+        config_version:
+          type: string
+          title: Config Version
+        manifest_hash:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Manifest Hash
+        overrides:
+          additionalProperties:
+            anyOf:
+            - type: number
+            - type: integer
+            - type: string
+            - type: boolean
+          type: object
+          title: Overrides
+        speed:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Speed
+          default: 1
+      type: object
+      required:
+      - id
+      - scenario_id
+      - policy
+      - seed
+      - status
+      - created_at
+      - model_version
+      - config_version
+      title: Run
+    RunCreate:
+      properties:
+        scenario_id:
+          type: string
+          title: Scenario Id
+        policy:
+          $ref: '#/components/schemas/Policy'
+        seed:
+          type: integer
+          title: Seed
+        overrides:
+          additionalProperties:
+            anyOf:
+            - type: number
+            - type: integer
+            - type: string
+            - type: boolean
+          type: object
+          title: Overrides
+      type: object
+      required:
+      - scenario_id
+      - policy
+      - seed
+      title: RunCreate
+    RunEvent:
+      properties:
+        sequence:
+          type: integer
+          minimum: 1.0
+          title: Sequence
+        run_id:
+          type: string
+          title: Run Id
+        occurred_at:
+          type: string
+          format: date-time
+          title: Occurred At
+        kind:
+          type: string
+          title: Kind
+        payload:
+          type: object
+          title: Payload
+      type: object
+      required:
+      - sequence
+      - run_id
+      - occurred_at
+      - kind
+      - payload
+      title: RunEvent
+    RunMetrics:
+      properties:
+        run_id:
+          type: string
+          title: Run Id
+        completed_at:
+          type: string
+          format: date-time
+          title: Completed At
+        mean_wait_minutes:
+          type: number
+          title: Mean Wait Minutes
+        p90_wait_minutes:
+          type: number
+          title: P90 Wait Minutes
+        missed_first_boarding_ratio:
+          type: number
+          title: Missed First Boarding Ratio
+        passenger_wait_minutes:
+          type: number
+          title: Passenger Wait Minutes
+        overloaded_trip_count:
+          type: integer
+          title: Overloaded Trip Count
+        mean_headway_minutes:
+          type: number
+          title: Mean Headway Minutes
+        p95_headway_minutes:
+          type: number
+          title: P95 Headway Minutes
+        bus_hours:
+          type: number
+          title: Bus Hours
+        decision_rejection_count:
+          type: integer
+          title: Decision Rejection Count
+      type: object
+      required:
+      - run_id
+      - completed_at
+      - mean_wait_minutes
+      - p90_wait_minutes
+      - missed_first_boarding_ratio
+      - passenger_wait_minutes
+      - overloaded_trip_count
+      - mean_headway_minutes
+      - p95_headway_minutes
+      - bus_hours
+      - decision_rejection_count
+      title: RunMetrics
+    RunStatus:
+      type: string
+      enum:
+      - created
+      - running
+      - paused
+      - completed
+      - failed
+      title: RunStatus
+    Scenario:
+      properties:
+        id:
+          type: string
+          title: Id
+        title:
+          type: string
+          title: Title
+        description:
+          type: string
+          title: Description
+        route_id:
+          type: string
+          title: Route Id
+        time_zone:
+          const: Asia/Bishkek
+          title: Time Zone
+          default: Asia/Bishkek
+        config_version:
+          type: string
+          title: Config Version
+        illustrative:
+          type: boolean
+          title: Illustrative
+          default: true
+        parameter_labels:
+          additionalProperties:
+            type: string
+          type: object
+          title: Parameter Labels
+      type: object
+      required:
+      - id
+      - title
+      - description
+      - route_id
+      - config_version
+      title: Scenario
+    ScenarioCatalog:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Scenario'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ScenarioCatalog
+    Snapshot:
+      properties:
+        run_id:
+          type: string
+          title: Run Id
+        sequence:
+          type: integer
+          minimum: 0.0
+          title: Sequence
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        simulation_time:
+          type: string
+          format: date-time
+          title: Simulation Time
+        vehicles:
+          items:
+            $ref: '#/components/schemas/VehicleState'
+          type: array
+          title: Vehicles
+        measurements:
+          items:
+            $ref: '#/components/schemas/StopMeasurement'
+          type: array
+          title: Measurements
+        estimates:
+          items:
+            $ref: '#/components/schemas/DemandEstimate'
+          type: array
+          title: Estimates
+        alerts:
+          items:
+            $ref: '#/components/schemas/Alert'
+          type: array
+          title: Alerts
+        data_quality:
+          $ref: '#/components/schemas/Confidence'
+      type: object
+      required:
+      - run_id
+      - sequence
+      - status
+      - simulation_time
+      - vehicles
+      - measurements
+      - estimates
+      - alerts
+      - data_quality
+      title: Snapshot
+    Stop:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        position:
+          $ref: '#/components/schemas/Position'
+        provenance:
+          type: string
+          enum:
+          - verified
+          - scenario
+          title: Provenance
+      type: object
+      required:
+      - id
+      - name
+      - position
+      - provenance
+      title: Stop
+    StopMeasurement:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        trip_id:
+          type: string
+          title: Trip Id
+        stop_id:
+          type: string
+          title: Stop Id
+        arrival_at:
+          type: string
+          format: date-time
+          title: Arrival At
+        boardings:
+          $ref: '#/components/schemas/DataValue'
+        alightings:
+          $ref: '#/components/schemas/DataValue'
+        load_after:
+          $ref: '#/components/schemas/DataValue'
+        headway_minutes:
+          $ref: '#/components/schemas/DataValue'
+      type: object
+      required:
+      - vehicle_id
+      - trip_id
+      - stop_id
+      - arrival_at
+      - boardings
+      - alightings
+      - load_after
+      - headway_minutes
+      title: StopMeasurement
+    ValueStatus:
+      type: string
+      enum:
+      - measured
+      - estimated
+      - unavailable
+      title: ValueStatus
+    VehicleState:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        trip_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trip Id
+        position:
+          anyOf:
+          - $ref: '#/components/schemas/Position'
+          - type: 'null'
+        position_quality:
+          $ref: '#/components/schemas/Confidence'
+        load:
+          $ref: '#/components/schemas/DataValue'
+        capacity:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Capacity
+        next_stop_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Stop Id
+      type: object
+      required:
+      - vehicle_id
+      - position_quality
+      - load
+      - capacity
+      title: VehicleState
+x-contract-rules:
+  sse: id — монотонный sequence; Last-Event-ID продолжает после него; после разрыва допустим snapshot/polling
+  idempotency: POST decisions требует Idempotency-Key; повтор с тем же ключом возвращает прежний результат
+  comparability: Сравнение только завершённых прогонов с одинаковыми scenario, seed и manifest_hash
+  missing-data: unavailable означает null, никогда не 0; censored означает нижнюю границу посадки
+  run-states: created → running ↔ paused → completed; ошибка → failed
+x-examples:
+  no-reserve:
+    id: rec-no-reserve
+    run_id: example-overload
+    kind: DISPATCH_RESERVE
+    status: unavailable
+    reason: Риск нехватки вместимости
+    evidence_ids:
+    - alert-01
+    forecast: null
+    constraints:
+    - Нет готовой резервной машины
+    unavailable_reason: Резерв недоступен; выпуск запрещён
+    calculation_version: contract-example-1
+    expires_at: '2026-12-05T01:50:00Z'
+    _note: Иллюстрация структуры рекомендации, не результат алгоритма.
+  normal-trip:
+    run_id: example-normal
+    sequence: 12
+    status: running
+    simulation_time: '2026-12-05T01:15:00Z'
+    vehicles:
+    - vehicle_id: bus-01
+      trip_id: trip-01
+      position: null
+      position_quality: insufficient_data
+      load:
+        value: 24
+        unit: passengers
+        status: measured
+        confidence: high
+        source: door_counters
+      capacity: 70
+      next_stop_id: stop-provisional-02
+    measurements:
+    - vehicle_id: bus-01
+      trip_id: trip-01
+      stop_id: stop-provisional-01
+      arrival_at: '2026-12-05T01:14:00Z'
+      boardings:
+        value: 18
+        unit: passengers
+        status: measured
+        confidence: high
+        source: door_counters
+      alightings:
+        value: 3
+        unit: passengers
+        status: measured
+        confidence: high
+        source: door_counters
+      load_after:
+        value: 24
+        unit: passengers
+        status: measured
+        confidence: high
+        source: derived_from_counters
+      headway_minutes:
+        value: 11.5
+        unit: minutes
+        status: measured
+        confidence: high
+        source: GPS
+    estimates: []
+    alerts: []
+    data_quality: high
+    _note: Иллюстрация формата; числа не являются измерениями Бишкека.
+  overload:
+    run_id: example-overload
+    sequence: 28
+    status: running
+    simulation_time: '2026-12-05T01:45:00Z'
+    vehicles:
+    - vehicle_id: bus-02
+      trip_id: trip-09
+      position: null
+      position_quality: insufficient_data
+      load:
+        value: 70
+        unit: passengers
+        status: measured
+        confidence: high
+        source: door_counters
+      capacity: 70
+      next_stop_id: stop-provisional-03
+    measurements:
+    - vehicle_id: bus-02
+      trip_id: trip-09
+      stop_id: stop-provisional-02
+      arrival_at: '2026-12-05T01:44:00Z'
+      boardings:
+        value: 2
+        unit: passengers
+        status: measured
+        confidence: high
+        source: door_counters
+        censored: true
+      alightings:
+        value: 2
+        unit: passengers
+        status: measured
+        confidence: high
+        source: door_counters
+      load_after:
+        value: 70
+        unit: passengers
+        status: measured
+        confidence: high
+        source: derived_from_counters
+      headway_minutes:
+        value: 12
+        unit: minutes
+        status: measured
+        confidence: high
+        source: GPS
+    estimates:
+    - stop_id: stop-provisional-02
+      direction_id: akzhar-to-ibraimova
+      window_start: '2026-12-05T01:30:00Z'
+      window_end: '2026-12-05T01:45:00Z'
+      passengers_per_hour:
+        value: null
+        unit: passengers/hour
+        status: unavailable
+        confidence: insufficient_data
+        censored: true
+      sample_count: 0
+      basis: Нет некритической истории; точный спрос неизвестен
+    alerts:
+    - id: alert-01
+      kind: CAPACITY_RISK
+      severity: warning
+      message: Автобус заполнен; возможен необслуженный спрос
+      evidence_ids:
+      - trip-09
+    data_quality: medium
+    _note: Иллюстрация формата; скрытая очередь не раскрывается.

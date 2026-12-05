@@ -1,0 +1,9 @@
+{
+  "id": "rec-no-reserve", "run_id": "example-overload", "kind": "DISPATCH_RESERVE",
+  "status": "unavailable", "reason": "Риск нехватки вместимости",
+  "evidence_ids": ["alert-01"], "forecast": null,
+  "constraints": ["Нет готовой резервной машины"],
+  "unavailable_reason": "Резерв недоступен; выпуск запрещён",
+  "calculation_version": "contract-example-1", "expires_at": "2026-12-05T01:50:00Z",
+  "_note": "Иллюстрация структуры рекомендации, не результат алгоритма."
+}
