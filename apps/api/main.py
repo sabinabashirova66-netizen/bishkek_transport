@@ -8,6 +8,7 @@ from typing import Any, NoReturn
 
 from apps.api.catalog import read_network, read_scenarios
 from apps.api.database import SessionLocal, engine
+from apps.api.runs import RunService
 from apps.api.schemas import (
     AdvanceRequest, ApiError, Comparison, ComparisonCreate, ControlRequest,
     Decision, DecisionCreate, EventPage, Health, Network, RecommendationList,
@@ -18,6 +19,7 @@ app = FastAPI(
     title="Ак-Жар · диспетчерская API", version="1.0.0",
     responses={422: {"model": ApiError, "description": "Ошибка проверки запроса"}},
 )
+run_service = RunService()
 PENDING: dict[int | str, dict[str, Any]] = {
     501: {"model": ApiError, "description": "Операция появится в A1–A5"}
 }
@@ -72,23 +74,24 @@ def scenarios() -> ScenarioCatalog:
 
 
 @app.post("/api/v1/runs", response_model=Run, status_code=201, responses={**PENDING, **ERRORS}, tags=["runs"])
-def create_run(_body: RunCreate) -> Run:
-    pending()
+def create_run(body: RunCreate) -> Run:
+    with SessionLocal() as session:
+        return run_service.create(body, session)
 
 
 @app.post("/api/v1/runs/{run_id}/advance", response_model=Snapshot, responses={**PENDING, **ERRORS}, tags=["runs"])
-def advance(run_id: str, _body: AdvanceRequest) -> Snapshot:
-    pending()
+def advance(run_id: str, body: AdvanceRequest) -> Snapshot:
+    return run_service.advance(run_id, body.simulation_seconds)
 
 
 @app.post("/api/v1/runs/{run_id}/control", response_model=Run, responses={**PENDING, **ERRORS}, tags=["runs"])
-def control(run_id: str, _body: ControlRequest) -> Run:
-    pending()
+def control(run_id: str, body: ControlRequest) -> Run:
+    return run_service.control(run_id, body)
 
 
 @app.get("/api/v1/runs/{run_id}/snapshot", response_model=Snapshot, responses={**PENDING, **ERRORS}, tags=["runs"])
 def snapshot(run_id: str) -> Snapshot:
-    pending()
+    return run_service.snapshot(run_id)
 
 
 @app.get(
@@ -115,8 +118,7 @@ def decision(run_id: str, _body: DecisionCreate, idempotency_key: str = Header(a
 
 @app.get("/api/v1/runs/{run_id}/events", response_model=EventPage, responses={**PENDING, **ERRORS}, tags=["runs"])
 def events(run_id: str, after: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500)) -> EventPage:
-    _ = (after, limit)
-    pending()
+    return run_service.events(run_id, after, limit)
 
 
 @app.get("/api/v1/runs/{run_id}/metrics", response_model=RunMetrics, responses={**PENDING, **ERRORS}, tags=["runs"])

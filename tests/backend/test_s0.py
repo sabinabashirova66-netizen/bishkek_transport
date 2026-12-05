@@ -14,7 +14,7 @@ def test_health_and_pending_contract() -> None:
     response = client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "database": "ok"}
-    pending = client.get("/api/v1/runs/run-demo/snapshot")
+    pending = client.get("/api/v1/runs/run-demo/metrics")
     assert pending.status_code == 501
     assert pending.json()["code"] == "501"
 

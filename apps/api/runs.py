@@ -1,0 +1,132 @@
+"""Run lifecycle and serialization of operations within the A2 API process."""
+
+from datetime import UTC, datetime
+from threading import Lock
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from apps.api.catalog import read_network
+from apps.api.models import ScenarioRecord
+from apps.api.observations import Observations, timestamp
+from apps.api.scenario_config import ScenarioConfig
+from apps.api.schemas import Confidence, ControlRequest, EventPage, Run, RunCreate, RunStatus, Snapshot
+from apps.api.simulation import DURATION, Simulation
+
+MODEL_VERSION = "a2-v1"
+
+
+class _LiveRun:
+    def __init__(self, body: RunCreate, config: ScenarioConfig, stops: tuple[tuple[str, float, float], ...]) -> None:
+        run_id = str(uuid4())
+        self.observations = Observations(run_id)
+        self.simulation = Simulation(config, stops, body.seed, self.observations)
+        self.capacity = config.capacity
+        self.record = Run(
+            id=run_id, scenario_id=body.scenario_id, policy=body.policy, seed=body.seed,
+            status=RunStatus.created, created_at=datetime.now(UTC), simulation_time=timestamp(0),
+            model_version=MODEL_VERSION, config_version=config.version,
+            manifest_hash=self.simulation.manifest_hash, overrides=body.overrides,
+        )
+        self.transition(RunStatus.created)
+
+    def transition(self, status: RunStatus) -> None:
+        self.record.status = status
+        self.observations.event(self.simulation.second, "RUN_STATUS", {"status": status.value})
+
+    def snapshot(self) -> Snapshot:
+        vehicles = [self.observations.vehicle(gps, self.capacity) for gps in self.simulation.gps()]
+        return Snapshot(
+            run_id=self.record.id, sequence=self.observations.sequence, status=self.record.status,
+            simulation_time=timestamp(self.simulation.second), vehicles=vehicles,
+            measurements=self.observations.measurements, estimates=[], alerts=[],
+            data_quality=Confidence.high if any(v.position for v in vehicles) else Confidence.insufficient_data,
+        )
+
+
+class RunService:
+    def __init__(self) -> None:
+        self._runs: dict[str, _LiveRun] = {}
+        self._lock = Lock()
+
+    def create(self, body: RunCreate, session: Session) -> Run:
+        scenario = session.get(ScenarioRecord, body.scenario_id)
+        if scenario is None:
+            raise HTTPException(404, "Сценарий не найден")
+        allowed = set(ScenarioConfig.model_fields) - {"status", "version", "route_id"}
+        if body.overrides.keys() - allowed:
+            raise HTTPException(422, "Неизвестный или неизменяемый параметр сценария")
+        try:
+            config = ScenarioConfig.model_validate({**scenario.config, **body.overrides})
+        except ValidationError as exc:
+            raise HTTPException(422, "Некорректные параметры сценария") from exc
+        if (
+            config.active_vehicles + config.reserve_vehicles > 100
+            or config.demand_passengers_per_hour > 20_000
+            or config.cycle_minutes > 1440
+        ):
+            raise HTTPException(422, "Параметры превышают пределы демонстрационного прогона")
+        network = read_network(session)
+        route = next((route for route in network.routes if route.id == config.route_id), None)
+        if route is None or len(route.stop_sequence) < 2:
+            raise HTTPException(409, "Для сценария не загружены остановки направления")
+        positions = {stop.id: stop.position for stop in network.stops}
+        stops = tuple(
+            (stop.stop_id, positions[stop.stop_id].longitude, positions[stop.stop_id].latitude)
+            for stop in route.stop_sequence
+        )
+        run = _LiveRun(body, config, stops)
+        with self._lock:
+            self._runs[run.record.id] = run
+            return run.record.model_copy()
+
+    def _find(self, run_id: str) -> _LiveRun:
+        run = self._runs.get(run_id)
+        if run is None:
+            raise HTTPException(404, "Прогон не найден")
+        return run
+
+    def advance(self, run_id: str, seconds: int) -> Snapshot:
+        with self._lock:
+            run = self._find(run_id)
+            if run.record.status == RunStatus.created:
+                run.transition(RunStatus.running)
+            if run.record.status != RunStatus.running:
+                raise HTTPException(409, "Шаг доступен для запущенного прогона")
+            try:
+                run.simulation.advance(seconds)
+            except Exception:
+                run.transition(RunStatus.failed)
+                raise
+            run.record.simulation_time = timestamp(run.simulation.second)
+            if run.simulation.second == DURATION:
+                run.transition(RunStatus.completed)
+            return run.snapshot()
+
+    def control(self, run_id: str, body: ControlRequest) -> Run:
+        transitions = {
+            (RunStatus.created, "run"): RunStatus.running,
+            (RunStatus.running, "run"): RunStatus.running,
+            (RunStatus.running, "pause"): RunStatus.paused,
+            (RunStatus.paused, "resume"): RunStatus.running,
+        }
+        with self._lock:
+            run = self._find(run_id)
+            status = transitions.get((run.record.status, body.action))
+            if status is None:
+                raise HTTPException(409, "Действие недоступно в текущем состоянии прогона")
+            if body.speed is not None:
+                run.record.speed = body.speed
+            if status != run.record.status:
+                run.transition(status)
+            return run.record.model_copy()
+
+    def snapshot(self, run_id: str) -> Snapshot:
+        with self._lock:
+            return self._find(run_id).snapshot()
+
+    def events(self, run_id: str, after: int, limit: int) -> EventPage:
+        with self._lock:
+            return self._find(run_id).observations.page(after, limit)

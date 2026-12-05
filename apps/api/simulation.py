@@ -1,0 +1,190 @@
+"""Private event calendar and passenger state for the one-direction simulation."""
+
+from collections import deque
+from dataclasses import dataclass, field
+from hashlib import sha256
+from heapq import heappop, heappush
+from itertools import count
+import json
+from random import Random
+
+from apps.api.observations import GpsReading, Observations, StopReading
+from apps.api.scenario_config import ScenarioConfig
+
+DURATION = 7200
+TRAFFIC_WINDOW = 300
+
+
+@dataclass(frozen=True)
+class _SimPassenger:
+    second: int
+    origin: int
+    destination: int
+
+
+@dataclass(frozen=True)
+class _Manifest:
+    demand: tuple[_SimPassenger, ...]
+    traffic: tuple[tuple[int, ...], ...]
+    digest: str
+
+
+def _manifest(config: ScenarioConfig, stop_ids: tuple[str, ...], seed: int) -> _Manifest:
+    demand_rng = Random(f"demand:{seed}")
+    traffic_rng = Random(f"traffic:{seed}")
+    legs = len(stop_ids) - 1
+    demand = []
+    second = 0.0
+    while True:
+        second += demand_rng.expovariate(config.demand_passengers_per_hour / 3600)
+        if second >= DURATION:
+            break
+        origin = demand_rng.choices(range(legs), weights=range(legs, 0, -1))[0]
+        demand.append(_SimPassenger(int(second), origin, demand_rng.randrange(origin + 1, legs + 1)))
+    traffic = tuple(
+        tuple(traffic_rng.randrange(0, 91) for _ in range(legs))
+        for _ in range(DURATION // TRAFFIC_WINDOW)
+    )
+    encoded = json.dumps([
+        config.model_dump(), stop_ids, seed, DURATION, TRAFFIC_WINDOW,
+        [(p.second, p.origin, p.destination) for p in demand], traffic,
+    ], sort_keys=True, separators=(",", ":"))
+    return _Manifest(tuple(demand), traffic, sha256(encoded.encode()).hexdigest())
+
+
+@dataclass
+class _Bus:
+    id: str
+    reserve: bool
+    trip: str | None = None
+    trip_count: int = 0
+    onboard: list[_SimPassenger] = field(default_factory=list)
+    stop: int = 0
+    next_stop: int | None = None
+    trip_start: int = 0
+    departure: int = 0
+    arrival: int = 0
+
+
+class Simulation:
+    def __init__(
+        self, config: ScenarioConfig, stops: tuple[tuple[str, float, float], ...],
+        seed: int, observations: Observations,
+    ) -> None:
+        self.second = 0
+        self._stops = stops
+        self._config = config
+        self._observations = observations
+        self._manifest = _manifest(config, tuple(stop[0] for stop in stops), seed)
+        self._queues: list[deque[_SimPassenger]] = [deque() for _ in stops]
+        self._alighted = 0
+        self._generated = 0
+        self._cycle = config.cycle_minutes * 60
+        self._leg_seconds = max(1, self._cycle // (2 * (len(stops) - 1)))
+        self._buses = [
+            _Bus(f"bus-{i + 1:02}", i >= config.active_vehicles)
+            for i in range(config.active_vehicles + config.reserve_vehicles)
+        ]
+        self._order = count()
+        self._calendar: list[tuple[int, int, int, str, int]] = []
+        for index, passenger in enumerate(self._manifest.demand):
+            self._schedule(passenger.second, "demand", index)
+        for index in range(config.active_vehicles):
+            self._schedule(index * self._cycle // config.active_vehicles, "start", index)
+
+    @property
+    def manifest_hash(self) -> str:
+        return self._manifest.digest
+
+    def dispatch_reserve(self) -> bool:
+        """Schedule one ready reserve bus, for a future dispatcher command."""
+        if self.second >= DURATION:
+            return False
+        for index, bus in enumerate(self._buses):
+            if bus.reserve:
+                bus.reserve = False
+                self._schedule(self.second, "start", index)
+                return True
+        return False
+
+    def _schedule(self, second: int, kind: str, index: int) -> None:
+        # Demand joins the queue before buses service the same timestamp.
+        heappush(self._calendar, (second, int(kind != "demand"), next(self._order), kind, index))
+
+    def advance(self, seconds: int) -> None:
+        target = min(DURATION, self.second + seconds)
+        while self._calendar and self._calendar[0][0] <= target:
+            self.second, _, _, kind, index = heappop(self._calendar)
+            if kind == "demand":
+                passenger = self._manifest.demand[index]
+                self._queues[passenger.origin].append(passenger)
+                self._generated += 1
+            elif kind == "depart":
+                self._depart(index)
+            elif kind == "return":
+                self._return(index)
+            else:
+                self._arrive(index, start=kind == "start")
+        self.second = target
+
+    def _arrive(self, index: int, *, start: bool) -> None:
+        bus = self._buses[index]
+        if start:
+            bus.trip_count += 1
+            bus.trip = f"{bus.id}-trip-{bus.trip_count}"
+            bus.trip_start = self.second
+            bus.stop = 0
+        else:
+            assert bus.next_stop is not None
+            bus.stop = bus.next_stop
+        assert bus.trip is not None
+        before = len(bus.onboard)
+        bus.onboard = [p for p in bus.onboard if p.destination != bus.stop]
+        alighted = before - len(bus.onboard)
+        self._alighted += alighted
+        queue = self._queues[bus.stop]
+        boarded = min(len(queue), self._config.capacity - len(bus.onboard))
+        bus.onboard.extend(queue.popleft() for _ in range(boarded))
+        dwell = 5 + 2 * boarded + alighted
+        terminal = bus.stop == len(self._stops) - 1
+        bus.next_stop = None if terminal else bus.stop + 1
+        bus.departure = bus.arrival = self.second + dwell
+        _, longitude, latitude = self._stops[bus.stop]
+        next_id = None if terminal else self._stops[bus.stop + 1][0]
+        self._observations.gps_event(self.second, GpsReading(bus.id, bus.trip, longitude, latitude, next_id))
+        self._observations.stop(StopReading(
+            self.second, bus.id, bus.trip, self._stops[bus.stop][0],
+            alighted, boarded, self._config.capacity, terminal,
+        ))
+        if terminal:
+            self._schedule(self.second + dwell, "return", index)
+        else:
+            self._schedule(bus.departure, "depart", index)
+
+    def _depart(self, index: int) -> None:
+        bus = self._buses[index]
+        bucket = min(self.second // TRAFFIC_WINDOW, len(self._manifest.traffic) - 1)
+        bus.arrival = self.second + self._leg_seconds + self._manifest.traffic[bucket][bus.stop]
+        self._schedule(bus.arrival, "arrive", index)
+
+    def _return(self, index: int) -> None:
+        bus = self._buses[index]
+        bus.trip = None
+        self._schedule(max(self.second + self._cycle // 4, bus.trip_start + self._cycle), "start", index)
+
+    def gps(self) -> tuple[GpsReading, ...]:
+        readings = []
+        for bus in self._buses:
+            if bus.trip is None:
+                readings.append(GpsReading(bus.id, None, None, None, None))
+                continue
+            _, longitude, latitude = self._stops[bus.stop]
+            next_id = None
+            if bus.next_stop is not None:
+                next_id, end_longitude, end_latitude = self._stops[bus.next_stop]
+                if self.second > bus.departure and bus.arrival > bus.departure:
+                    fraction = (self.second - bus.departure) / (bus.arrival - bus.departure)
+                    longitude += (end_longitude - longitude) * fraction
+                    latitude += (end_latitude - latitude) * fraction
+            readings.append(GpsReading(bus.id, bus.trip, longitude, latitude, next_id))
+        return tuple(readings)

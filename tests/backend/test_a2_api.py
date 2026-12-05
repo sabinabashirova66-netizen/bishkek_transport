@@ -1,0 +1,112 @@
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from apps.api import main, seed
+from apps.api.database import create_database_engine
+from apps.api.runs import RunService
+from apps.api.schemas import EventPage, Policy, Run, Snapshot
+
+RUNS = "/api/v1/runs"
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    url = f"sqlite:///{(tmp_path / 'a2.db').as_posix()}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    engine = create_database_engine(url)
+    sessions = sessionmaker(bind=engine)
+    monkeypatch.setattr(main, "SessionLocal", sessions)
+    monkeypatch.setattr(seed, "SessionLocal", sessions)
+    monkeypatch.setattr(main, "run_service", RunService())
+    try:
+        command.upgrade(Config("db/alembic.ini"), "head")
+        seed.seed()
+        with TestClient(main.app) as test_client:
+            yield test_client
+    finally:
+        engine.dispose()
+
+
+def create(client: TestClient, policy: Policy) -> Run:
+    response = client.post(RUNS, json={
+        "scenario_id": seed.SCENARIO_ID, "policy": policy.value, "seed": 23,
+        "overrides": {"capacity": 5},
+    })
+    assert response.status_code == 201, response.text
+    return Run.model_validate(response.json())
+
+
+def test_run_lifecycle_and_public_json(client: TestClient) -> None:
+    assert client.get(f"{RUNS}/unknown/snapshot").status_code == 404
+    assert client.post(RUNS, json={
+        "scenario_id": seed.SCENARIO_ID, "policy": "FIXED", "seed": 23,
+        "overrides": {"route_id": "other"},
+    }).status_code == 422
+    run = create(client, Policy.FIXED)
+    path = f"{RUNS}/{run.id}"
+    initial = Snapshot.model_validate(client.get(f"{path}/snapshot").json())
+    assert initial.status == "created"
+    assert initial.vehicles[0].load.value is None
+
+    stepped = client.post(f"{path}/advance", json={"simulation_seconds": 60})
+    assert stepped.status_code == 200, stepped.text
+    snapshot = Snapshot.model_validate(stepped.json())
+    assert snapshot.status == "running"
+    assert snapshot.vehicles[0].position is not None
+    network = client.get("/api/v1/network").json()
+    origin = next(stop for stop in network["stops"] if stop["id"] == "stop-akzhar-provisional")
+    assert snapshot.vehicles[0].position.model_dump() != origin["position"]
+    assert snapshot.vehicles[0].next_stop_id == "stop-intermediate-provisional"
+
+    paused = client.post(f"{path}/control", json={"action": "pause", "speed": 2})
+    assert paused.status_code == 200
+    assert paused.json()["status"] == "paused"
+    assert paused.json()["speed"] == 2
+    assert client.post(f"{path}/advance", json={"simulation_seconds": 60}).status_code == 409
+    assert client.get(f"{path}/snapshot").json()["simulation_time"] == stepped.json()["simulation_time"]
+    assert client.post(f"{path}/control", json={"action": "resume"}).json()["status"] == "running"
+
+    for _ in range(2):
+        completed = client.post(f"{path}/advance", json={"simulation_seconds": 3600})
+        assert completed.status_code == 200
+    snapshot = Snapshot.model_validate(completed.json())
+    assert snapshot.status == "completed"
+    assert (snapshot.simulation_time - initial.simulation_time).total_seconds() == 7200
+    assert client.post(f"{path}/control", json={"action": "resume"}).status_code == 409
+    assert client.post(f"{path}/advance", json={"simulation_seconds": 1}).status_code == 409
+
+    after = 0
+    sequences = []
+    while True:
+        response = client.get(f"{path}/events", params={"after": after, "limit": 7})
+        assert response.status_code == 200
+        page = EventPage.model_validate(response.json())
+        sequences.extend(item.sequence for item in page.items)
+        for item in page.items:
+            expected = {
+                "RUN_STATUS": {"status"},
+                "GPS": {"vehicle_id", "trip_id", "longitude", "latitude", "source"},
+                "BOARD": {"vehicle_id", "trip_id", "stop_id", "count", "source"},
+                "ALIGHT": {"vehicle_id", "trip_id", "stop_id", "count", "source"},
+            }
+            assert set(item.payload) == expected[item.kind]
+        for payload in (completed.text, response.text):
+            for field in ('"queue"', '"q"', '"passenger_list"', '"onboard"', '"destination"', '"passengers":'):
+                assert field not in payload.lower()
+        if page.next_after is None:
+            break
+        assert page.next_after == page.items[-1].sequence
+        after = page.next_after
+    assert sequences == list(range(1, snapshot.sequence + 1))
+
+
+def test_same_manifest_for_all_policy_labels(client: TestClient) -> None:
+    hashes = {create(client, policy).manifest_hash for policy in Policy}
+    assert None not in hashes
+    assert len(hashes) == 1
