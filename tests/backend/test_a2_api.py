@@ -79,8 +79,11 @@ def test_run_lifecycle_and_public_json(client: TestClient) -> None:
     assert paused.status_code == 200
     assert paused.json()["status"] == "paused"
     assert paused.json()["speed"] == 2
-    assert client.post(f"{path}/advance", json={"simulation_seconds": 60}).status_code == 409
-    assert client.get(f"{path}/snapshot").json()["simulation_time"] == stepped.json()["simulation_time"]
+    paused_step = client.post(f"{path}/advance", json={"simulation_seconds": 60})
+    assert paused_step.status_code == 200
+    assert paused_step.json()["status"] == "paused"
+    paused_snapshot = Snapshot.model_validate(paused_step.json())
+    assert (paused_snapshot.simulation_time - snapshot.simulation_time).total_seconds() == 60
     assert client.post(f"{path}/control", json={"action": "resume"}).json()["status"] == "running"
 
     for _ in range(2):

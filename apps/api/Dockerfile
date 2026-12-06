@@ -5,6 +5,7 @@ RUN pip install --no-cache-dir -r apps/api/requirements.txt
 COPY apps/api /project/apps/api
 COPY db /project/db
 COPY contracts /project/contracts
+COPY data/map/network.json /project/data/map/network.json
 ENV PYTHONPATH=/project
-CMD ["sh", "-c", "alembic -c db/alembic.ini upgrade head && python -m apps.api.seed && uvicorn apps.api.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "alembic -c db/alembic.ini upgrade head && python -m apps.api.integration_seed && uvicorn apps.api.main:app --host 0.0.0.0 --port 8000"]
 

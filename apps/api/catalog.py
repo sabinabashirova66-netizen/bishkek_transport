@@ -12,10 +12,14 @@ from apps.api.scenario_config import ScenarioConfig
 from apps.api.schemas import Network, Position, Route, RouteStop, Scenario, ScenarioCatalog, Stop
 
 NETWORK_ID = "akzhar-provisional-v1"
+MAP_NETWORK_ID = "b2-osm-2026-12-05"
 
 
-def read_network(session: Session) -> Network:
-    network = session.get(NetworkRecord, NETWORK_ID)
+def read_network(session: Session, network_id: str | None = None) -> Network:
+    if network_id is None:
+        network = session.get(NetworkRecord, MAP_NETWORK_ID) or session.get(NetworkRecord, NETWORK_ID)
+    else:
+        network = session.get(NetworkRecord, network_id)
     if network is None:
         return Network(version="unavailable", stops=[], routes=[], approved_turnbacks=[],
                        attribution="Каталог сети не загружен.")
@@ -38,7 +42,7 @@ def read_network(session: Session) -> Network:
         )
     segments = [
         {"type": "Feature", "id": segment.id, "geometry": segment.geometry,
-         "properties": {"provenance": segment.provenance, "constraints": segment.constraints}}
+         "properties": {**segment.constraints, "provenance": segment.provenance}}
         for segment in session.scalars(
             select(RoadSegmentRecord).where(RoadSegmentRecord.network_id == network.id)
             .order_by(RoadSegmentRecord.id)
@@ -87,12 +91,11 @@ def operating_limits(session: Session, route: Route, config: ScenarioConfig) -> 
             seconds = turn.constraints.get("reserve_return_seconds")
             if type(seconds) is int and seconds > 0 and turn.constraints.get("geometry_verified") is True:
                 turnbacks.append((turn.stop_id, seconds))
-    # This stop is permitted only in the illustrative simulation.
-    hold_stops = (
-        frozenset({"stop-intermediate-provisional"})
-        if route.direction_id == "akzhar-ibraimova-provisional" and route.provenance == "scenario"
-        else frozenset()
-    )
+    # These locations are permitted only in the illustrative simulation.
+    hold_stops = frozenset({
+        "akzhar-ibraimova-provisional": ("stop-intermediate-provisional",),
+        "direction-akzhar-to-ibraimova": ("stop-akzhar-3rd-street",),
+    }.get(route.direction_id, ())) if route.provenance == "scenario" else frozenset()
     return OperatingLimits(
         stops, config.capacity, config.cycle_minutes, config.planning_load_ratio, hold_stops, tuple(turnbacks),
     )
@@ -101,7 +104,7 @@ def operating_limits(session: Session, route: Route, config: ScenarioConfig) -> 
 def read_scenarios(session: Session) -> ScenarioCatalog:
     items = []
     for record in session.scalars(
-        select(ScenarioRecord).join(RouteRecord).where(RouteRecord.network_id == NETWORK_ID)
+        select(ScenarioRecord).join(RouteRecord).where(RouteRecord.network_id.in_((NETWORK_ID, MAP_NETWORK_ID)))
         .order_by(ScenarioRecord.id)
     ):
         config = ScenarioConfig.model_validate(record.config)

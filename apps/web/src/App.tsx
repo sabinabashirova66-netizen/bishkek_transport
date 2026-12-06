@@ -101,6 +101,49 @@ export default function App() {
   }, [online, source, requestKey])
 
   const observedStatus = snapshot?.status
+  const runSpeed = run?.speed ?? 1
+  useEffect(() => {
+    if (!online || !runId || observedStatus !== 'running') return
+    let timer: number | undefined
+    const lifetime = new AbortController()
+
+    async function tick() {
+      if (lifetime.signal.aborted) return
+      if (!operation.current) {
+        operation.current = true
+        try {
+          const next = await api.advance(runId, { simulation_seconds: Math.max(1, Math.floor(runSpeed)) })
+          if (!lifetime.signal.aborted) publish(next)
+          if (next.status !== 'running') return
+        } catch (failure) {
+          if (!lifetime.signal.aborted) {
+            setActionError(failure instanceof Error ? failure.message : 'Не удалось продвинуть время.')
+            refresh()
+          }
+          return
+        } finally {
+          operation.current = false
+        }
+      }
+      if (!lifetime.signal.aborted) timer = window.setTimeout(() => { void tick() }, 1000)
+    }
+
+    function start() {
+      timer = window.setTimeout(() => { void tick() }, 1000)
+      return new Promise<void>((resolve) => lifetime.signal.addEventListener('abort', () => resolve(), { once: true }))
+    }
+
+    // Only one tab of this origin should drive the clock for the same run.
+    if (navigator.locks) {
+      void navigator.locks.request(`akzhar-run-${runId}`, { signal: lifetime.signal }, start).catch(() => {})
+    } else {
+      void start()
+    }
+    return () => {
+      lifetime.abort()
+      window.clearTimeout(timer)
+    }
+  }, [api, online, observedStatus, publish, refresh, runId, runSpeed])
   useEffect(() => {
     if (!observedStatus) return
     setRuns((previous) => {

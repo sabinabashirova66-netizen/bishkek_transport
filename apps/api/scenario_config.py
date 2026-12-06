@@ -22,6 +22,7 @@ class ScenarioConfig(BaseModel):
 
     traffic_jitter_seconds: int = Field(default=90, ge=0, le=600)
     alternating_delay_seconds: int = Field(default=0, ge=0, le=600)
+    door_counter_failure: bool = False
 
     def manifest_parameters(self) -> dict[str, object]:
         # Preserve the original A5 digest for legacy configurations.

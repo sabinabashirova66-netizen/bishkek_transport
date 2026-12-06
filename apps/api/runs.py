@@ -20,7 +20,7 @@ from apps.api.catalog import operating_limits, read_network
 from apps.api.dispatch import Dispatch
 from apps.api.estimator import Estimator, timestamp
 from apps.api.models import (
-    ComparisonRecord, ComparisonRunRecord, RunEventRecord, RunMetricsRecord, RunRecord, ScenarioRecord,
+    ComparisonRecord, ComparisonRunRecord, RouteRecord, RunEventRecord, RunMetricsRecord, RunRecord, ScenarioRecord,
 )
 from apps.api.observations import Observations
 from apps.api.route_geometry import RouteGeometry
@@ -105,8 +105,8 @@ class _LiveRun:
     def advance(self, seconds: int) -> None:
         if self.record.status == RunStatus.created:
             self.transition(RunStatus.running)
-        if self.record.status != RunStatus.running:
-            raise HTTPException(409, "Шаг доступен для запущенного прогона")
+        if self.record.status not in {RunStatus.running, RunStatus.paused}:
+            raise HTTPException(409, "Шаг недоступен после завершения прогона")
         self.simulation.advance(seconds)
         self.record.simulation_time = timestamp(self.simulation.second)
         if self.simulation.second == DURATION:
@@ -200,9 +200,10 @@ class RunService:
             or config.cycle_minutes > 1440
         ):
             raise HTTPException(422, "Параметры превышают пределы демонстрационного прогона")
-        network = read_network(session)
-        route = next((route for route in network.routes if route.id == config.route_id), None)
-        if route is None or len(route.stop_sequence) < 2:
+        route_record = session.get(RouteRecord, config.route_id)
+        network = read_network(session, route_record.network_id) if route_record else None
+        route = next((route for route in network.routes if route.id == config.route_id), None) if network else None
+        if network is None or route is None or len(route.stop_sequence) < 2:
             raise HTTPException(409, "Для сценария не загружены остановки направления")
         positions = {stop.id: stop.position for stop in network.stops}
         limits = operating_limits(session, route, config)
