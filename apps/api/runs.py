@@ -9,19 +9,24 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from apps.api.catalog import read_network
+from apps.api.estimator import Estimator, timestamp
 from apps.api.models import ScenarioRecord
-from apps.api.observations import Observations, timestamp
+from apps.api.observations import Observations
 from apps.api.scenario_config import ScenarioConfig
-from apps.api.schemas import Confidence, ControlRequest, EventPage, Run, RunCreate, RunStatus, Snapshot
+from apps.api.schemas import ControlRequest, EventPage, Run, RunCreate, RunStatus, Snapshot
 from apps.api.simulation import DURATION, Simulation
 
-MODEL_VERSION = "a2-v1"
+MODEL_VERSION = "a3-v1"
 
 
 class _LiveRun:
-    def __init__(self, body: RunCreate, config: ScenarioConfig, stops: tuple[tuple[str, float, float], ...]) -> None:
+    def __init__(
+        self, body: RunCreate, config: ScenarioConfig,
+        stops: tuple[tuple[str, float, float], ...], direction_id: str,
+    ) -> None:
         run_id = str(uuid4())
-        self.observations = Observations(run_id)
+        estimator = Estimator(direction_id, tuple(stop[0] for stop in stops))
+        self.observations = Observations(run_id, estimator)
         self.simulation = Simulation(config, stops, body.seed, self.observations)
         self.capacity = config.capacity
         self.record = Run(
@@ -37,12 +42,14 @@ class _LiveRun:
         self.observations.event(self.simulation.second, "RUN_STATUS", {"status": status.value})
 
     def snapshot(self) -> Snapshot:
-        vehicles = [self.observations.vehicle(gps, self.capacity) for gps in self.simulation.gps()]
+        estimator = self.observations.estimator
+        now = timestamp(self.simulation.second)
+        vehicles = [estimator.vehicle(gps, self.capacity, self.simulation.second) for gps in self.simulation.gps()]
         return Snapshot(
             run_id=self.record.id, sequence=self.observations.sequence, status=self.record.status,
-            simulation_time=timestamp(self.simulation.second), vehicles=vehicles,
-            measurements=self.observations.measurements, estimates=[], alerts=[],
-            data_quality=Confidence.high if any(v.position for v in vehicles) else Confidence.insufficient_data,
+            simulation_time=now, vehicles=vehicles,
+            measurements=estimator.measurements, estimates=estimator.demand(now), alerts=estimator.capacity_alerts(now),
+            data_quality=estimator.quality(vehicles, now),
         )
 
 
@@ -77,7 +84,7 @@ class RunService:
             (stop.stop_id, positions[stop.stop_id].longitude, positions[stop.stop_id].latitude)
             for stop in route.stop_sequence
         )
-        run = _LiveRun(body, config, stops)
+        run = _LiveRun(body, config, stops, route.direction_id)
         with self._lock:
             self._runs[run.record.id] = run
             return run.record.model_copy()

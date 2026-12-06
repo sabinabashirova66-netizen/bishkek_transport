@@ -7,8 +7,9 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
-from apps.api import main, seed
+from apps.api import main, runs, seed
 from apps.api.database import create_database_engine
+from apps.api.estimator import Estimator, GpsReading, StopReading
 from apps.api.runs import RunService
 from apps.api.schemas import EventPage, Policy, Run, Snapshot
 
@@ -110,3 +111,46 @@ def test_same_manifest_for_all_policy_labels(client: TestClient) -> None:
     hashes = {create(client, policy).manifest_hash for policy in Policy}
     assert None not in hashes
     assert len(hashes) == 1
+
+
+def test_snapshot_estimator_receives_only_observations(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    visits: list[StopReading] = []
+
+    class CheckedEstimator(Estimator):
+        def __init__(self, direction_id: str, stop_ids: tuple[str, ...]) -> None:
+            assert type(direction_id) is str and direction_id
+            assert type(stop_ids) is tuple and all(type(stop_id) is str for stop_id in stop_ids)
+            super().__init__(direction_id, stop_ids)
+
+        def stop(self, reading: StopReading, gps: GpsReading | None = None):
+            assert type(reading) is StopReading
+            assert type(gps) is GpsReading
+            assert all(type(value) in (int, str, bool) for value in vars(reading).values())
+            assert all(type(value) in (int, float, str, type(None)) for value in vars(gps).values())
+            visits.append(reading)
+            return super().stop(reading, gps)
+
+        def vehicle(self, gps: GpsReading, capacity: int, second: int):
+            assert type(gps) is GpsReading
+            assert all(type(value) in (int, float, str, type(None)) for value in vars(gps).values())
+            assert type(capacity) is type(second) is int
+            return super().vehicle(gps, capacity, second)
+
+    monkeypatch.setattr(runs, "Estimator", CheckedEstimator)
+    run = create(client, Policy.FIXED)
+    path = f"{RUNS}/{run.id}"
+    initial = Snapshot.model_validate(client.get(f"{path}/snapshot").json())
+    assert initial.data_quality == "insufficient_data"
+    assert initial.estimates and all(
+        estimate.passengers_per_hour.value is None for estimate in initial.estimates
+    )
+
+    response = client.post(f"{path}/advance", json={"simulation_seconds": 1800})
+    assert response.status_code == 200, response.text
+    snapshot = Snapshot.model_validate(response.json())
+    assert snapshot == Snapshot.model_validate(client.get(f"{path}/snapshot").json())
+    assert len(visits) == len(snapshot.measurements) > 0
+    assert any(measurement.boardings.censored for measurement in snapshot.measurements)
+    assert any(alert.kind == "CAPACITY_RISK" for alert in snapshot.alerts)

@@ -8,7 +8,8 @@ from itertools import count
 import json
 from random import Random
 
-from apps.api.observations import GpsReading, Observations, StopReading
+from apps.api.estimator import GpsReading, StopReading
+from apps.api.observations import Observations
 from apps.api.scenario_config import ScenarioConfig
 
 DURATION = 7200
@@ -151,10 +152,10 @@ class Simulation:
         bus.departure = bus.arrival = self.second + dwell
         _, longitude, latitude = self._stops[bus.stop]
         next_id = None if terminal else self._stops[bus.stop + 1][0]
-        self._observations.gps_event(self.second, GpsReading(bus.id, bus.trip, longitude, latitude, next_id))
+        self._observations.gps_event(self.second, GpsReading(bus.id, bus.trip, longitude, latitude, next_id, self.second))
         self._observations.stop(StopReading(
             self.second, bus.id, bus.trip, self._stops[bus.stop][0],
-            alighted, boarded, self._config.capacity, terminal,
+            alighted, boarded, self._config.capacity, terminal, starts_empty=start,
         ))
         if terminal:
             self._schedule(self.second + dwell, "return", index)
@@ -186,5 +187,5 @@ class Simulation:
                     fraction = (self.second - bus.departure) / (bus.arrival - bus.departure)
                     longitude += (end_longitude - longitude) * fraction
                     latitude += (end_latitude - latitude) * fraction
-            readings.append(GpsReading(bus.id, bus.trip, longitude, latitude, next_id))
+            readings.append(GpsReading(bus.id, bus.trip, longitude, latitude, next_id, self.second))
         return tuple(readings)
