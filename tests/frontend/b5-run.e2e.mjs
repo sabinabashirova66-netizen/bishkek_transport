@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
+import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const api = new URL(process.env.B5_API_URL ?? 'http://127.0.0.1:8000')
@@ -11,6 +12,9 @@ const require = createRequire(new URL('../../apps/web/package.json', import.meta
 const seed = Number(process.env.B5_SEED ?? 42)
 const scenarioId = process.env.B5_SCENARIO_ID
 const policies = ['FIXED', 'HEADWAY', 'CAPACITY_AWARE']
+const simulationTime = new Intl.DateTimeFormat('ru-RU', {
+  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bishkek',
+})
 
 async function apiJson(path) {
   const url = new URL('/api/v1' + path, api)
@@ -19,6 +23,17 @@ async function apiJson(path) {
   })
   assert.ok(response.ok, `${path}: HTTP ${response.status}`)
   return response.json()
+}
+
+async function eventsAfter(runId, cursor) {
+  const events = []
+  for (;;) {
+    const { items, next_after: next } = await apiJson(`/runs/${runId}/events?after=${cursor}`)
+    events.push(...items)
+    if (next == null) return events
+    assert.ok(next > cursor, 'Курсор журнала должен продвигаться')
+    cursor = next
+  }
 }
 
 async function until(description, predicate, timeout = 15000) {
@@ -36,7 +51,7 @@ async function until(description, predicate, timeout = 15000) {
 const streams = new Set()
 const upstreamStreams = new Set()
 const resumed = []
-const delivered = new Set()
+const delivered = []
 const pollRequests = []
 let cut = false
 const mime = { js: 'text/javascript', css: 'text/css', html: 'text/html', geojson: 'application/geo+json' }
@@ -67,8 +82,11 @@ const proxy = createServer(async (req, res) => {
     })
     res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' })
     res.flushHeaders()
+    const replay = stream && upstream.ok && incoming['Last-Event-ID']
+      ? { cursor: Number(incoming['Last-Event-ID']), ids: [] }
+      : undefined
     if (stream) {
-      if (upstream.ok && incoming['Last-Event-ID']) resumed.push(incoming['Last-Event-ID'])
+      if (replay) resumed.push(replay)
       streams.add(res)
       upstreamStreams.add(controller)
     }
@@ -82,7 +100,10 @@ const proxy = createServer(async (req, res) => {
         tail = lines.pop()
         for (const line of lines) {
           const id = /^id:\s*(\d+)\s*$/.exec(line)?.[1]
-          if (id) delivered.add(id)
+          if (id) {
+            delivered.push(Number(id))
+            replay?.ids.push(Number(id))
+          }
         }
       }
       res.end()
@@ -157,10 +178,9 @@ try {
     assert.ok(mapBox && creditBox && creditBox.y >= mapBox.y + mapBox.height - 1, 'Атрибуция перекрывает карту на ширине ' + width)
   }
   assert.deepEqual(externalRequests, [], 'При отрисовке карты были запросы за пределы локального сервера')
-  await page.getByLabel('Сценарий', { exact: true }).selectOption(scenarioId)
-  await page.getByLabel('Начальное число (seed)', { exact: true }).fill(String(seed))
-
   async function create(policy) {
+    await page.getByLabel('Сценарий', { exact: true }).selectOption(scenarioId)
+    await page.getByLabel('Начальное число (seed)', { exact: true }).fill(String(seed))
     await page.getByLabel('Политика', { exact: true }).selectOption(policy)
     const run = await clickResponse(page, 'Создать прогон', '/runs')
     assert.equal(run.policy, policy)
@@ -182,8 +202,10 @@ try {
   assert.equal(spedUp.status, 'running')
   await clickResponse(page, 'Пауза', '/control')
 
-  await until('A5 не передал sequence ID в потоке', () => delivered.size > 0)
+  await until('A5 не передал sequence ID в потоке', () => delivered.length > 0)
   cut = true
+  const deliveredBeforeCut = new Set(delivered)
+  const cutoff = delivered.at(-1)
   for (const response of streams) response.destroy()
   for (const controller of upstreamStreams) controller.abort()
   await page.getByText(/Опрос API/).waitFor()
@@ -193,13 +215,19 @@ try {
   })
   assert.ok(advancedWhileCut.ok, `Шаг во время разрыва: HTTP ${advancedWhileCut.status}`)
   const before = await advancedWhileCut.json()
-  const formattedTime = new Intl.DateTimeFormat('ru-RU', {
-    dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bishkek',
-  }).format(new Date(before.simulation_time))
+  const missed = (await eventsAfter(fixed.id, cutoff))
+    .map(({ sequence }) => sequence)
+    .filter((sequence) => sequence <= before.sequence)
+  assert.ok(missed.length > 0, 'Шаг во время обрыва должен создать события для воспроизведения')
+  const formattedTime = simulationTime.format(new Date(before.simulation_time))
   await page.locator('.header-status').getByText(formattedTime, { exact: true }).waitFor()
   cut = false
   await page.getByText('Поток событий', { exact: true }).waitFor()
-  await until('SSE не переподключился с Last-Event-ID', () => resumed.some((id) => delivered.has(id)))
+  const replay = await until('SSE не воспроизвёл пропущенные события по Last-Event-ID', () =>
+    resumed.find(({ cursor, ids }) => deliveredBeforeCut.has(cursor) && ids.includes(missed.at(-1))))
+  assert.ok(replay.ids.every((id) => id > replay.cursor), 'SSE должен продолжить после Last-Event-ID')
+  assert.deepEqual(replay.ids.filter((id) => id > cutoff && id <= before.sequence), missed,
+    'SSE должен воспроизвести пропущенные события по порядку')
   const marker = (vehicleId) => page.locator(`[data-vehicle-id=${JSON.stringify(vehicleId)}]`)
   let moved = false
   let boarding = false
@@ -213,6 +241,9 @@ try {
     const previous = snapshot
     snapshot = await clickResponse(page, 'Шаг +60 с', '/advance')
     assert.ok(snapshot.sequence >= previous.sequence)
+    for (const { vehicle_id: id, load, capacity } of snapshot.vehicles) {
+      if (load.value != null) assert.ok(load.value >= 0 && load.value <= capacity, `Загрузка ${id} за пределами вместимости`)
+    }
     const next = tracked && snapshot.vehicles.find((vehicle) => vehicle.vehicle_id === tracked.vehicle_id)
     if (next?.position && JSON.stringify(tracked.position) !== JSON.stringify(next.position) && previousTransform) {
       await until('Координаты изменились, маркер остался на месте', async () => (await marker(next.vehicle_id).evaluate((element) => element.style.transform)) !== previousTransform)
@@ -242,11 +273,40 @@ try {
         const expiry = Date.parse(recommendation.expires_at)
         assert.ok(Number.isFinite(expiry), 'A5 вернул неверный expires_at')
         assert.ok(Array.isArray(recommendation.evidence_ids) && recommendation.evidence_ids.every((id) => typeof id === 'string'))
+        await option.getByText(`Действует до ${simulationTime.format(expiry)} по времени сценария`, { exact: false }).waitFor()
+        const linkedAlert = snapshot.alerts.find(({ id }) => recommendation.evidence_ids.includes(id))
+        if (linkedAlert) {
+          const problem = page.locator('.decision-problem').filter({ hasText: linkedAlert.message })
+            .filter({ has: page.locator('.decision-option').filter({ hasText: recommendation.reason }) })
+          await problem.getByText('Доказательства', { exact: true }).click()
+          assert.ok(await problem.locator('details[open]').isVisible())
+        }
         await option.getByRole('button', { name: 'Принять', exact: true }).click()
-        accepted = await clickResponse(page, 'Подтвердить', '/decisions')
+        const [receipt] = await Promise.all([
+          waitResponse(page, '/decisions', 'POST'),
+          page.getByRole('button', { name: 'Подтвердить', exact: true }).click(),
+        ])
+        assert.ok(receipt.ok(), `POST decisions: HTTP ${receipt.status()}: ${await receipt.text()}`)
+        accepted = await receipt.json()
         assert.equal(accepted.recommendation_id, recommendation.id)
         assert.equal(accepted.choice, 'accept')
         acceptedSequence = snapshot.sequence
+        const request = receipt.request()
+        const key = request.headers()['idempotency-key']
+        const body = request.postDataJSON()
+        assert.ok(key, 'UI отправляет Idempotency-Key')
+        const decisionUrl = new URL(new URL(request.url()).pathname, api)
+        const retry = await fetch(decisionUrl, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
+        })
+        if (!retry.ok) assert.fail(`Повтор с исходным ключом: HTTP ${retry.status}: ${await retry.text()}`)
+        assert.deepEqual(await retry.json(), accepted)
+        const conflict = await fetch(decisionUrl, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+          body: JSON.stringify({ ...body, choice: 'reject' }), signal: AbortSignal.timeout(5000),
+        })
+        assert.equal(conflict.status, 409, `Повторное решение по той же рекомендации: ${await conflict.text()}`)
       }
     }
   }
@@ -254,20 +314,15 @@ try {
   assert.ok(moved && boarding && alighting, 'На карте должны отразиться движение и изменения загрузки после посадки и высадки.')
   assert.equal(snapshot.status, 'completed')
   assert.ok(accepted, 'В сценарии не появилась исполнимая рекомендация.')
-  const events = []
-  let cursor = acceptedSequence
-  for (;;) {
-    const page = await apiJson(`/runs/${fixed.id}/events?after=${cursor}`)
-    events.push(...page.items)
-    if (page.next_after == null) break
-    assert.ok(page.next_after > cursor)
-    cursor = page.next_after
-  }
+  const events = await eventsAfter(fixed.id, acceptedSequence)
   assert.ok(events.some(({ sequence, payload }) => {
     const update = payload.decision ?? payload
     return sequence > acceptedSequence && (update.decision_id ?? update.id) === accepted.id && update.execution_status === 'applied'
   }), 'В будущих событиях нет применения решения.')
   await page.locator('.decision-journal').getByText('Принято · Исполнено', { exact: true }).waitFor()
+  await page.getByText('Приём решений по этому прогону закрыт.', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Шаг +60 с', exact: true }).count(), 0)
+  assert.equal(await page.locator('.decision-actions button:enabled').count(), 0)
 
   await page.getByRole('button', { name: 'Анализ', exact: true }).click()
   await page.getByText(`Прогон · ${fixed.id}`, { exact: true }).waitFor()
@@ -283,8 +338,14 @@ try {
   await page.getByRole('button', { name: 'Сравнение', exact: true }).click()
   const result = await clickResponse(page, 'Сравнить', '/comparisons')
   assert.equal(result.comparable, true)
+  assert.equal(result.scenario_id, scenarioId)
+  assert.equal(result.seed, seed)
   assert.deepEqual(new Set(result.runs.map(({ run_id }) => run_id)), new Set(runs.map(({ id }) => id)))
-  assert.equal(result.manifest_hash, fixed.manifest_hash)
+  assert.ok(result.manifest_hash)
+  for (const run of runs) {
+    assert.equal(run.manifest_hash, result.manifest_hash)
+    assert.deepEqual(await apiJson(`/runs/${run.id}/metrics`), result.runs.find(({ run_id }) => run_id === run.id))
+  }
   const table = page.getByRole('table', { name: 'Итоговые показатели сервера' })
   await table.waitFor()
   for (const width of [1366, 390]) {

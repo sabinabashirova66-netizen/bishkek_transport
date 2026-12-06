@@ -240,11 +240,13 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
     return recommendationStatus(item, demo ? snapshot : undefined)
   }
   const disabled = !online || loading || busy
+  const terminal = snapshot?.status === 'completed' || snapshot?.status === 'failed'
+  const decisionDisabled = disabled || terminal
   const selected = intent && items.find((item) => item.id === intent.item.id)
   const canSubmit = Boolean(dialogError || selected && statusOf(selected) === 'available')
 
   function confirm(item: Recommendation, choice: Intent['choice'], trigger: HTMLButtonElement) {
-    if (disabled || statusOf(item) !== 'available') return
+    if (decisionDisabled || statusOf(item) !== 'available') return
     focus.capture(trigger)
     setDialogError(undefined)
     setFeedback(undefined)
@@ -252,7 +254,7 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
   }
 
   async function submit() {
-    if (!intent || disabled || !canSubmit) return
+    if (!intent || decisionDisabled || !canSubmit) return
     const request = submitDecision(runId, dialogError ? intent.item : selected ?? intent.item, intent.choice, demo && !dialogError ? snapshot : undefined)
     if (!request) return
     setBusy(true)
@@ -284,13 +286,14 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
       <button type="button" className="button secondary" disabled={disabled} onClick={refresh}>Обновить</button>
     </div>
     {!online && <p role="alert">Соединение потеряно. Отправка решений приостановлена.</p>}
+    {terminal && <p>Приём решений по этому прогону закрыт.</p>}
     {loading && <p role="status">Обновляем рекомендации и журнал…</p>}
     {feedback && <p className="decision-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
     <h3 id="decision-problems" tabIndex={-1}>Проблемы и варианты</h3>
     {requests?.recommendations.status === 'rejected' && <p role="alert">{loadError(requests.recommendations.reason,
       'Сервер пока не предоставляет рекомендации.', 'Не удалось загрузить рекомендации.')}</p>}
     {requests?.recommendations.status === 'fulfilled' && !items.length && <p>Актуальных рекомендаций нет.</p>}
-    <DecisionOptions items={items} snapshot={snapshot} network={network} statusOf={statusOf} disabled={disabled} confirm={confirm} />
+    <DecisionOptions items={items} snapshot={snapshot} network={network} statusOf={statusOf} disabled={decisionDisabled} confirm={confirm} />
     <section className="decision-journal" aria-labelledby="decision-journal-title">
       <h3 id="decision-journal-title">История решений и исполнения</h3>
       {requests?.journal.status === 'rejected' && <p role="alert">{loadError(requests.journal.reason,
@@ -303,8 +306,8 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
         {entry.reason && <div>{entry.reason}</div>}
       </li>)}</ol>}
     </section>
-    {intent && <Confirmation intent={intent} busy={busy} canSubmit={!disabled && canSubmit}
-      error={dialogError ?? (!online ? 'Соединение потеряно.' : !loading && !canSubmit ? 'Этот вариант больше недоступен.' : undefined)}
+    {intent && <Confirmation intent={intent} busy={busy} canSubmit={!decisionDisabled && canSubmit}
+      error={terminal ? 'Приём решений по этому прогону закрыт.' : dialogError ?? (!online ? 'Соединение потеряно.' : !loading && !canSubmit ? 'Этот вариант больше недоступен.' : undefined)}
       cancel={() => setIntent(undefined)} submit={submit} restoreFocus={focus.restore} />}
   </div>
 }

@@ -77,7 +77,7 @@ export function Comparison({ api, runs, online }: { api: ApiClient; runs: Run[];
       {result.warning && <p role="status">{result.warning}</p>}
       {result.comparable ? <div className="comparison-table" role="region" aria-labelledby="comparison-caption" tabIndex={0}><table>
         <caption id="comparison-caption">Итоговые показатели сервера</caption>
-        <thead><tr><th scope="col">Показатель</th>{policies.map((policy) => <th key={policy} scope="col">{policy}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Показатель</th>{policies.map((policy) => <th key={policy} scope="col">{policyLabels[policy]}</th>)}</tr></thead>
         <tbody>{metrics.map(([field, label]) => <tr key={field}><th scope="row">{label}</th>
           {ids.map((id) => {
             const value = result.runs.find((run) => run.run_id === id)?.[field]
