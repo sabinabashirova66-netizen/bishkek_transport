@@ -1,0 +1,1504 @@
+{
+  "seed": 42,
+  "version": "a6-v1",
+  "base_parameters": {
+    "capacity": 35,
+    "cycle_minutes": 24,
+    "active_vehicles": 6,
+    "reserve_vehicles": 1,
+    "planning_load_ratio": 0.85,
+    "traffic_jitter_seconds": 0
+  },
+  "step_seconds": 30,
+  "duration_seconds": 7200,
+  "cells": [
+    {
+      "scenario": "a6-headway",
+      "demand_passengers_per_hour": 80,
+      "alternating_delay_seconds": 105,
+      "comparison_id": "123c6236-bbae-4c4a-a7e2-2842dbcc0ee8",
+      "runs": [
+        {
+          "run_id": "95db8cff-1259-4e77-abcd-0d12d33e60a1",
+          "policy": "FIXED",
+          "manifest_hash": "62ba74c841deebcfa23edd94ab06f2b49431cda3c8f1b48ea383f0ddb03ed91d",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 1.9953703703703705,
+            "p90_wait_minutes": 3.7,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 323.25,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.4075,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.06514311409335519
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 1.7502635855915014
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 162,
+            "waiting_at_horizon": 0,
+            "demand_samples": 16,
+            "demand_available": 10,
+            "demand_mae_passengers_per_hour": 6.918317819507514,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "a100d9b5-a2cf-4956-92d9-7d962bd89d9f",
+          "policy": "HEADWAY",
+          "manifest_hash": "62ba74c841deebcfa23edd94ab06f2b49431cda3c8f1b48ea383f0ddb03ed91d",
+          "commands": [
+            {
+              "at": "2026-12-05T01:21:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:22:17+00:00"
+            },
+            {
+              "at": "2026-12-05T01:28:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:30:17+00:00"
+            },
+            {
+              "at": "2026-12-05T01:36:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:38:13+00:00"
+            },
+            {
+              "at": "2026-12-05T01:44:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:46:13+00:00"
+            },
+            {
+              "at": "2026-12-05T01:52:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:54:11+00:00"
+            },
+            {
+              "at": "2026-12-05T02:00:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:02:11+00:00"
+            },
+            {
+              "at": "2026-12-05T02:08:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:10:11+00:00"
+            },
+            {
+              "at": "2026-12-05T02:16:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:18:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:24:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:26:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:32:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:34:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:40:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:42:15+00:00"
+            },
+            {
+              "at": "2026-12-05T02:48:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:50:17+00:00"
+            },
+            {
+              "at": "2026-12-05T02:56:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:58:19+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 1.9953703703703705,
+            "p90_wait_minutes": 3.7,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 323.25,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.7075,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.06514311409335519
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 0.6442181360398984
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 162,
+            "waiting_at_horizon": 0,
+            "demand_samples": 16,
+            "demand_available": 10,
+            "demand_mae_passengers_per_hour": 6.918317819507514,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "bd40be05-737f-4f1d-9fda-82de4f11bdea",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "62ba74c841deebcfa23edd94ab06f2b49431cda3c8f1b48ea383f0ddb03ed91d",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 1.9953703703703705,
+            "p90_wait_minutes": 3.7,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 323.25,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.4075,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.06514311409335519
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 1.7502635855915014
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 162,
+            "waiting_at_horizon": 0,
+            "demand_samples": 16,
+            "demand_available": 10,
+            "demand_mae_passengers_per_hour": 6.918317819507514,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "a6-headway",
+      "demand_passengers_per_hour": 80,
+      "alternating_delay_seconds": 135,
+      "comparison_id": "d267fde2-8e07-4d4a-bcb5-053ac6f23c45",
+      "runs": [
+        {
+          "run_id": "69e1492f-24b0-4342-80b6-19e05f64a4f9",
+          "policy": "FIXED",
+          "manifest_hash": "6fabaec399359c86277da3991170317aa5aec63a3d54337140ba6fa93084389b",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 2.08179012345679,
+            "p90_wait_minutes": 3.7666666666666666,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 337.25,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.515833333333333,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.06514311409335519
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 2.249675902583896
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 162,
+            "waiting_at_horizon": 0,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 7.221949325587417,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "6c174af1-0d80-411a-b66a-3d0deb54b855",
+          "policy": "HEADWAY",
+          "manifest_hash": "6fabaec399359c86277da3991170317aa5aec63a3d54337140ba6fa93084389b",
+          "commands": [
+            {
+              "at": "2026-12-05T01:21:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:22:17+00:00"
+            },
+            {
+              "at": "2026-12-05T01:28:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:30:17+00:00"
+            },
+            {
+              "at": "2026-12-05T01:36:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:38:13+00:00"
+            },
+            {
+              "at": "2026-12-05T01:44:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:46:13+00:00"
+            },
+            {
+              "at": "2026-12-05T01:52:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:54:11+00:00"
+            },
+            {
+              "at": "2026-12-05T02:00:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:02:11+00:00"
+            },
+            {
+              "at": "2026-12-05T02:08:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:10:11+00:00"
+            },
+            {
+              "at": "2026-12-05T02:16:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:18:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:24:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:26:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:32:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:34:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:40:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:42:15+00:00"
+            },
+            {
+              "at": "2026-12-05T02:48:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:50:17+00:00"
+            },
+            {
+              "at": "2026-12-05T02:57:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:58:19+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 2.08179012345679,
+            "p90_wait_minutes": 3.7666666666666666,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 337.25,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.815833333333333,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.06514311409335519
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 1.036026225602448
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 162,
+            "waiting_at_horizon": 0,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 7.221949325587417,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "59103b16-d5b3-4642-b1ca-0c4c224076a0",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "6fabaec399359c86277da3991170317aa5aec63a3d54337140ba6fa93084389b",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 2.08179012345679,
+            "p90_wait_minutes": 3.7666666666666666,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 337.25,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.515833333333333,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.06514311409335519
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 2.249675902583896
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 162,
+            "waiting_at_horizon": 0,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 7.221949325587417,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "a6-headway",
+      "demand_passengers_per_hour": 110,
+      "alternating_delay_seconds": 105,
+      "comparison_id": "41ee72dc-4518-4d6a-a07a-2284e57ae468",
+      "runs": [
+        {
+          "run_id": "5e2e72b9-ad4f-4c5a-b6ce-42ae2be368c5",
+          "policy": "FIXED",
+          "manifest_hash": "2f86f6db56e19df5c898caf7bf022db4db0cbc285d05797308bec90bd1164db6",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 2.2938967136150237,
+            "p90_wait_minutes": 3.9,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 488.6,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.4525,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.09043281959894686
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 1.8758832953451827
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 213,
+            "waiting_at_horizon": 1,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 14.853143586831674,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "cecdbde8-6155-4a53-af3e-eb811018e922",
+          "policy": "HEADWAY",
+          "manifest_hash": "2f86f6db56e19df5c898caf7bf022db4db0cbc285d05797308bec90bd1164db6",
+          "commands": [
+            {
+              "at": "2026-12-05T01:21:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:22:15+00:00"
+            },
+            {
+              "at": "2026-12-05T01:28:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:30:15+00:00"
+            },
+            {
+              "at": "2026-12-05T01:36:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:38:11+00:00"
+            },
+            {
+              "at": "2026-12-05T01:44:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:46:15+00:00"
+            },
+            {
+              "at": "2026-12-05T01:52:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:54:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:00:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:02:15+00:00"
+            },
+            {
+              "at": "2026-12-05T02:08:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:10:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:16:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:18:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:24:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:26:27+00:00"
+            },
+            {
+              "at": "2026-12-05T02:32:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:34:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:40:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:42:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:48:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:50:09+00:00"
+            },
+            {
+              "at": "2026-12-05T02:56:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:58:19+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 2.2938967136150237,
+            "p90_wait_minutes": 3.9,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 488.6,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.7525,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.09043281959894686
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.7343427396381469
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 213,
+            "waiting_at_horizon": 1,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 14.853143586831674,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "4a5ea170-b343-4e09-9493-bc2c58859503",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "2f86f6db56e19df5c898caf7bf022db4db0cbc285d05797308bec90bd1164db6",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 2.2938967136150237,
+            "p90_wait_minutes": 3.9,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 488.6,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.4525,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.09043281959894686
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 1.8758832953451827
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 213,
+            "waiting_at_horizon": 1,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 14.853143586831674,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "a6-headway",
+      "demand_passengers_per_hour": 110,
+      "alternating_delay_seconds": 135,
+      "comparison_id": "f70b3553-60df-46e8-b4c0-1ad12ce84eef",
+      "runs": [
+        {
+          "run_id": "63bc4702-4ece-49bc-a869-a453c7a14797",
+          "policy": "FIXED",
+          "manifest_hash": "704ae17cb5af205cd9be16c6dbe057d9e3d3f73b99ed62cbfff130f1b3705870",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 2.390766823161189,
+            "p90_wait_minutes": 4.266666666666667,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 509.23333333333335,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.560833333333333,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.09043281959894686
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 2.384683609104755
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 213,
+            "waiting_at_horizon": 1,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 15.1196746198468,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "74cbb73a-5c72-484a-86d7-01703732867d",
+          "policy": "HEADWAY",
+          "manifest_hash": "704ae17cb5af205cd9be16c6dbe057d9e3d3f73b99ed62cbfff130f1b3705870",
+          "commands": [
+            {
+              "at": "2026-12-05T01:21:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:22:15+00:00"
+            },
+            {
+              "at": "2026-12-05T01:29:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:30:15+00:00"
+            },
+            {
+              "at": "2026-12-05T01:36:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:38:11+00:00"
+            },
+            {
+              "at": "2026-12-05T01:44:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:46:15+00:00"
+            },
+            {
+              "at": "2026-12-05T01:52:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:54:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:00:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:02:15+00:00"
+            },
+            {
+              "at": "2026-12-05T02:08:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:10:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:17:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:18:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:25:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:26:27+00:00"
+            },
+            {
+              "at": "2026-12-05T02:33:00+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:34:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:40:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-01",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:42:13+00:00"
+            },
+            {
+              "at": "2026-12-05T02:48:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-03",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:50:09+00:00"
+            },
+            {
+              "at": "2026-12-05T02:56:30+00:00",
+              "kind": "HOLD",
+              "vehicle_id": "bus-05",
+              "stop_id": "stop-intermediate-provisional",
+              "hold_seconds": 90,
+              "result": "applied",
+              "execution_at": "2026-12-05T02:58:19+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 2.390766823161189,
+            "p90_wait_minutes": 4.266666666666667,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 509.23333333333335,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.860833333333333,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.09043281959894686
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 1.1655844480878004
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 213,
+            "waiting_at_horizon": 1,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 15.1196746198468,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "4da688e8-2461-4dd3-aea6-c9e6fee8e110",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "704ae17cb5af205cd9be16c6dbe057d9e3d3f73b99ed62cbfff130f1b3705870",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 2.390766823161189,
+            "p90_wait_minutes": 4.266666666666667,
+            "missed_first_boarding_ratio": 0.0,
+            "passenger_wait_minutes": 509.23333333333335,
+            "overloaded_trip_count": 0,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 6.560833333333333,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.09043281959894686
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 28,
+                "sd_minutes": 2.384683609104755
+              }
+            },
+            "full_trip_segments": 0,
+            "passengers_arrived": 213,
+            "waiting_at_horizon": 1,
+            "demand_samples": 16,
+            "demand_available": 11,
+            "demand_mae_passengers_per_hour": 15.1196746198468,
+            "capacity_alerts": 0,
+            "false_capacity_alerts": 0
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "a6-overload",
+      "demand_passengers_per_hour": 950,
+      "alternating_delay_seconds": 0,
+      "comparison_id": "38ed4376-bd35-41a6-98f4-2c0ae9dd7663",
+      "runs": [
+        {
+          "run_id": "5da2d8ef-c7ca-4879-8069-4d1c0d91dbdc",
+          "policy": "FIXED",
+          "manifest_hash": "cfa951f3c6a2f3be5d518d702a4100f3d2cdac5082c6e6cc75c883ed76e09aed",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 9.017182971014494,
+            "p90_wait_minutes": 18.033333333333335,
+            "missed_first_boarding_ratio": 0.7846655791190864,
+            "passenger_wait_minutes": 16591.616666666665,
+            "overloaded_trip_count": 30,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.104166666666667,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.3448921821148613
+              }
+            },
+            "full_trip_segments": 54,
+            "passengers_arrived": 1840,
+            "waiting_at_horizon": 235,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 56,
+            "false_capacity_alerts": 1
+          }
+        },
+        {
+          "run_id": "1d08ea73-761e-4789-973f-c6b0d18accea",
+          "policy": "HEADWAY",
+          "manifest_hash": "cfa951f3c6a2f3be5d518d702a4100f3d2cdac5082c6e6cc75c883ed76e09aed",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 9.017182971014494,
+            "p90_wait_minutes": 18.033333333333335,
+            "missed_first_boarding_ratio": 0.7846655791190864,
+            "passenger_wait_minutes": 16591.616666666665,
+            "overloaded_trip_count": 30,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.104166666666667,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.3448921821148613
+              }
+            },
+            "full_trip_segments": 54,
+            "passengers_arrived": 1840,
+            "waiting_at_horizon": 235,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 56,
+            "false_capacity_alerts": 1
+          }
+        },
+        {
+          "run_id": "acbe9dc3-1da8-44c3-96aa-18493c5d72b6",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "cfa951f3c6a2f3be5d518d702a4100f3d2cdac5082c6e6cc75c883ed76e09aed",
+          "commands": [
+            {
+              "at": "2026-12-05T01:08:00+00:00",
+              "kind": "DISPATCH_RESERVE",
+              "vehicle_id": "bus-07",
+              "stop_id": null,
+              "hold_seconds": 0,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:08:01+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 3.709429347826087,
+            "p90_wait_minutes": 6.133333333333334,
+            "missed_first_boarding_ratio": 0.5328983143012507,
+            "passenger_wait_minutes": 6825.35,
+            "overloaded_trip_count": 34,
+            "mean_headway_minutes": 3.428571428571429,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 8.2625,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 1.3929161566659831,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 34,
+                "sd_minutes": 1.392513417471908
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 32,
+                "sd_minutes": 1.3381836218606071
+              }
+            },
+            "full_trip_segments": 53,
+            "passengers_arrived": 1840,
+            "waiting_at_horizon": 70,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 51,
+            "false_capacity_alerts": 3
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "a6-overload",
+      "demand_passengers_per_hour": 950,
+      "alternating_delay_seconds": 30,
+      "comparison_id": "6f76d295-292d-4188-b81a-8ec71d475100",
+      "runs": [
+        {
+          "run_id": "cbfca176-9197-4663-8d51-5eb2940397de",
+          "policy": "FIXED",
+          "manifest_hash": "8b35659fbe688be161c3fa6826c45459c3cc5f8eecac3baaa9b2b79d9a8fe128",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 9.087019927536232,
+            "p90_wait_minutes": 18.033333333333335,
+            "missed_first_boarding_ratio": 0.7928221859706363,
+            "passenger_wait_minutes": 16720.116666666665,
+            "overloaded_trip_count": 30,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.2125,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.6918445157831379
+              }
+            },
+            "full_trip_segments": 55,
+            "passengers_arrived": 1840,
+            "waiting_at_horizon": 235,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 57,
+            "false_capacity_alerts": 1
+          }
+        },
+        {
+          "run_id": "c31a8ad5-a296-4a2b-b8f8-26420f6450f1",
+          "policy": "HEADWAY",
+          "manifest_hash": "8b35659fbe688be161c3fa6826c45459c3cc5f8eecac3baaa9b2b79d9a8fe128",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 9.087019927536232,
+            "p90_wait_minutes": 18.033333333333335,
+            "missed_first_boarding_ratio": 0.7928221859706363,
+            "passenger_wait_minutes": 16720.116666666665,
+            "overloaded_trip_count": 30,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.2125,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.6918445157831379
+              }
+            },
+            "full_trip_segments": 55,
+            "passengers_arrived": 1840,
+            "waiting_at_horizon": 235,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 57,
+            "false_capacity_alerts": 1
+          }
+        },
+        {
+          "run_id": "927815d6-7624-492e-966f-4a0d1cfe8068",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "8b35659fbe688be161c3fa6826c45459c3cc5f8eecac3baaa9b2b79d9a8fe128",
+          "commands": [
+            {
+              "at": "2026-12-05T01:08:00+00:00",
+              "kind": "DISPATCH_RESERVE",
+              "vehicle_id": "bus-07",
+              "stop_id": null,
+              "hold_seconds": 0,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:08:01+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 3.7507065217391307,
+            "p90_wait_minutes": 6.133333333333334,
+            "missed_first_boarding_ratio": 0.5345296356715606,
+            "passenger_wait_minutes": 6901.3,
+            "overloaded_trip_count": 34,
+            "mean_headway_minutes": 3.428571428571429,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 8.370833333333334,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 1.3929161566659831,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 34,
+                "sd_minutes": 1.392513417471908
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 32,
+                "sd_minutes": 1.4885878630281995
+              }
+            },
+            "full_trip_segments": 53,
+            "passengers_arrived": 1840,
+            "waiting_at_horizon": 70,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 52,
+            "false_capacity_alerts": 2
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "a6-overload",
+      "demand_passengers_per_hour": 1150,
+      "alternating_delay_seconds": 0,
+      "comparison_id": "3e0bc3a6-e054-44e6-8d35-e8701d46aa7c",
+      "runs": [
+        {
+          "run_id": "d25825ef-522a-44b2-8a54-92b4353a5b25",
+          "policy": "FIXED",
+          "manifest_hash": "49228b48da03b217c09745c1c5c754182cee77df63e6c3a861703f355a4bcc7b",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 17.382587174940898,
+            "p90_wait_minutes": 32.6,
+            "missed_first_boarding_ratio": 0.9480231008440693,
+            "passenger_wait_minutes": 39215.11666666667,
+            "overloaded_trip_count": 31,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.111666666666666,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.31831388775632447
+              }
+            },
+            "full_trip_segments": 57,
+            "passengers_arrived": 2256,
+            "waiting_at_horizon": 642,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 59,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "c469cfb4-0be7-481d-9be1-5081c2fc9764",
+          "policy": "HEADWAY",
+          "manifest_hash": "49228b48da03b217c09745c1c5c754182cee77df63e6c3a861703f355a4bcc7b",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 17.382587174940898,
+            "p90_wait_minutes": 32.6,
+            "missed_first_boarding_ratio": 0.9480231008440693,
+            "passenger_wait_minutes": 39215.11666666667,
+            "overloaded_trip_count": 31,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.111666666666666,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.31831388775632447
+              }
+            },
+            "full_trip_segments": 57,
+            "passengers_arrived": 2256,
+            "waiting_at_horizon": 642,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 59,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "18851ff9-77a1-425a-a0c4-7182116b4732",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "49228b48da03b217c09745c1c5c754182cee77df63e6c3a861703f355a4bcc7b",
+          "commands": [
+            {
+              "at": "2026-12-05T01:08:00+00:00",
+              "kind": "DISPATCH_RESERVE",
+              "vehicle_id": "bus-07",
+              "stop_id": null,
+              "hold_seconds": 0,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:08:01+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 10.289657210401892,
+            "p90_wait_minutes": 20.7,
+            "missed_first_boarding_ratio": 0.8809418036428254,
+            "passenger_wait_minutes": 23213.466666666667,
+            "overloaded_trip_count": 36,
+            "mean_headway_minutes": 3.428571428571429,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 8.349166666666667,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 1.3929161566659831,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 34,
+                "sd_minutes": 1.4364110220877728
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 32,
+                "sd_minutes": 1.4508579799684718
+              }
+            },
+            "full_trip_segments": 66,
+            "passengers_arrived": 2256,
+            "waiting_at_horizon": 379,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 63,
+            "false_capacity_alerts": 0
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "a6-overload",
+      "demand_passengers_per_hour": 1150,
+      "alternating_delay_seconds": 30,
+      "comparison_id": "307fbcf8-6476-41cf-9bc6-e8502f26b779",
+      "runs": [
+        {
+          "run_id": "eb46288b-c210-414f-b0da-61c1f41a61aa",
+          "policy": "FIXED",
+          "manifest_hash": "0bc45a0df0db1cb18cde531e31cc0581a657b26629a8cf70d08eb7b0995a512c",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 17.443092494089836,
+            "p90_wait_minutes": 32.6,
+            "missed_first_boarding_ratio": 0.9498000888494003,
+            "passenger_wait_minutes": 39351.61666666667,
+            "overloaded_trip_count": 31,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.22,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.6665277633071703
+              }
+            },
+            "full_trip_segments": 57,
+            "passengers_arrived": 2256,
+            "waiting_at_horizon": 642,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 59,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "b01e1e3a-b7eb-431c-9e78-ee44e9362a1c",
+          "policy": "HEADWAY",
+          "manifest_hash": "0bc45a0df0db1cb18cde531e31cc0581a657b26629a8cf70d08eb7b0995a512c",
+          "commands": [],
+          "metrics": {
+            "mean_wait_minutes": 17.443092494089836,
+            "p90_wait_minutes": 32.6,
+            "missed_first_boarding_ratio": 0.9498000888494003,
+            "passenger_wait_minutes": 39351.61666666667,
+            "overloaded_trip_count": 31,
+            "mean_headway_minutes": 4.0,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 7.22,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 0.0,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 29,
+                "sd_minutes": 0.20679435534757717
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 27,
+                "sd_minutes": 0.6665277633071703
+              }
+            },
+            "full_trip_segments": 57,
+            "passengers_arrived": 2256,
+            "waiting_at_horizon": 642,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 59,
+            "false_capacity_alerts": 0
+          }
+        },
+        {
+          "run_id": "1b09c8ec-2cb9-4c57-a54b-ad81c34af67b",
+          "policy": "CAPACITY_AWARE",
+          "manifest_hash": "0bc45a0df0db1cb18cde531e31cc0581a657b26629a8cf70d08eb7b0995a512c",
+          "commands": [
+            {
+              "at": "2026-12-05T01:08:00+00:00",
+              "kind": "DISPATCH_RESERVE",
+              "vehicle_id": "bus-07",
+              "stop_id": null,
+              "hold_seconds": 0,
+              "result": "applied",
+              "execution_at": "2026-12-05T01:08:01+00:00"
+            }
+          ],
+          "metrics": {
+            "mean_wait_minutes": 10.348167848699765,
+            "p90_wait_minutes": 20.7,
+            "missed_first_boarding_ratio": 0.8867170146601511,
+            "passenger_wait_minutes": 23345.466666666667,
+            "overloaded_trip_count": 36,
+            "mean_headway_minutes": 3.428571428571429,
+            "p95_headway_minutes": 4.0,
+            "bus_hours": 8.4575,
+            "decision_rejection_count": 0
+          },
+          "research": {
+            "origin_arrival_sd_minutes": 1.3929161566659831,
+            "departure_headways": {
+              "stop-akzhar-provisional": {
+                "intervals": 34,
+                "sd_minutes": 1.4364110220877728
+              },
+              "stop-intermediate-provisional": {
+                "intervals": 32,
+                "sd_minutes": 1.5348412217408227
+              }
+            },
+            "full_trip_segments": 66,
+            "passengers_arrived": 2256,
+            "waiting_at_horizon": 379,
+            "demand_samples": 16,
+            "demand_available": 0,
+            "demand_mae_passengers_per_hour": null,
+            "capacity_alerts": 63,
+            "false_capacity_alerts": 0
+          }
+        }
+      ]
+    }
+  ]
+}

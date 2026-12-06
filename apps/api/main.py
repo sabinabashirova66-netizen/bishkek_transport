@@ -1,12 +1,20 @@
-"""S0 API shell. Only health is live; other operations return explicit 501."""
+"""API v1 for the network, scenario catalog and dispatcher operations."""
 
-from fastapi import FastAPI, Header, HTTPException, Query
+from asyncio import sleep
+from collections.abc import AsyncIterator
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import text
-from typing import Any, NoReturn
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from apps.api.database import engine
+from apps.api.catalog import read_network, read_scenarios
+from apps.api.database import SessionLocal, engine
+from apps.api.runs import TERMINAL, RunService, require_run
 from apps.api.schemas import (
     AdvanceRequest, ApiError, Comparison, ComparisonCreate, ControlRequest,
     Decision, DecisionCreate, EventPage, Health, Network, RecommendationList,
@@ -17,15 +25,25 @@ app = FastAPI(
     title="Ак-Жар · диспетчерская API", version="1.0.0",
     responses={422: {"model": ApiError, "description": "Ошибка проверки запроса"}},
 )
-PENDING: dict[int | str, dict[str, Any]] = {501: {"model": ApiError, "description": "Операция появится в A1–A5"}}
-ERRORS: dict[int | str, dict[str, Any]] = {404: {"model": ApiError}, 409: {"model": ApiError}, 422: {"model": ApiError}}
+run_service = RunService()
+# Preserve the legacy response declarations in the frozen OpenAPI.
+PENDING: dict[int | str, dict[str, Any]] = {
+    501: {"model": ApiError, "description": "Операция появится в A1–A5"}
+}
+ERRORS: dict[int | str, dict[str, Any]] = {
+    404: {"model": ApiError}, 409: {"model": ApiError}, 422: {"model": ApiError}
+}
 
 
-@app.exception_handler(HTTPException)
-async def http_error(_request, exc: HTTPException) -> JSONResponse:  # type: ignore[no-untyped-def]
+@app.exception_handler(StarletteHTTPException)
+async def http_error(_request, exc: StarletteHTTPException) -> JSONResponse:  # type: ignore[no-untyped-def]
+    message = str(exc.detail)
+    if type(exc) is StarletteHTTPException:
+        message = {404: "Маршрут API не найден", 405: "Метод API недоступен"}.get(exc.status_code, message)
     return JSONResponse(
         status_code=exc.status_code,
-        content=ApiError(code=str(exc.status_code), message=str(exc.detail)).model_dump(),
+        content=ApiError(code=str(exc.status_code), message=message).model_dump(),
+        headers=exc.headers,
     )
 
 
@@ -40,8 +58,11 @@ async def validation_error(_request, exc: RequestValidationError) -> JSONRespons
     )
 
 
-def pending() -> NoReturn:
-    raise HTTPException(501, "Операция ещё не реализована в S0")
+@app.exception_handler(SQLAlchemyError)
+async def database_error(_request, _exc: SQLAlchemyError) -> JSONResponse:  # type: ignore[no-untyped-def]
+    return JSONResponse(
+        status_code=503, content=ApiError(code="DATABASE_ERROR", message="База данных недоступна").model_dump(),
+    )
 
 
 @app.get("/api/v1/health", response_model=Health, tags=["system"])
@@ -56,32 +77,38 @@ def health() -> Health:
 
 @app.get("/api/v1/network", response_model=Network, responses=PENDING, tags=["network"])
 def network() -> Network:
-    pending()
+    with SessionLocal() as session:
+        return read_network(session)
 
 
 @app.get("/api/v1/scenarios", response_model=ScenarioCatalog, responses=PENDING, tags=["scenarios"])
 def scenarios() -> ScenarioCatalog:
-    pending()
+    with SessionLocal() as session:
+        return read_scenarios(session)
 
 
 @app.post("/api/v1/runs", response_model=Run, status_code=201, responses={**PENDING, **ERRORS}, tags=["runs"])
-def create_run(_body: RunCreate) -> Run:
-    pending()
+def create_run(body: RunCreate) -> Run:
+    with SessionLocal() as session:
+        return run_service.create(body, session)
 
 
 @app.post("/api/v1/runs/{run_id}/advance", response_model=Snapshot, responses={**PENDING, **ERRORS}, tags=["runs"])
-def advance(run_id: str, _body: AdvanceRequest) -> Snapshot:
-    pending()
+def advance(run_id: str, body: AdvanceRequest) -> Snapshot:
+    with SessionLocal() as session:
+        return run_service.advance(run_id, body.simulation_seconds, session)
 
 
 @app.post("/api/v1/runs/{run_id}/control", response_model=Run, responses={**PENDING, **ERRORS}, tags=["runs"])
-def control(run_id: str, _body: ControlRequest) -> Run:
-    pending()
+def control(run_id: str, body: ControlRequest) -> Run:
+    with SessionLocal() as session:
+        return run_service.control(run_id, body, session)
 
 
 @app.get("/api/v1/runs/{run_id}/snapshot", response_model=Snapshot, responses={**PENDING, **ERRORS}, tags=["runs"])
 def snapshot(run_id: str) -> Snapshot:
-    pending()
+    with SessionLocal() as session:
+        return run_service.snapshot(run_id, session)
 
 
 @app.get(
@@ -91,32 +118,72 @@ def snapshot(run_id: str) -> Snapshot:
     tags=["runs"],
 )
 def stream(run_id: str, last_event_id: int | None = Header(default=None, alias="Last-Event-ID")) -> StreamingResponse:
-    _ = last_event_id
-    pending()
+    cursor = last_event_id if last_event_id is not None else 0
+    if not 0 <= cursor < 2**63:
+        raise HTTPException(422, "Last-Event-ID должен быть неотрицательным 64-битным целым числом")
+    with SessionLocal() as session:
+        require_run(session, run_id)
+
+    def read_page(after: int) -> tuple[EventPage, bool]:
+        with SessionLocal() as session:
+            terminal = require_run(session, run_id).status in TERMINAL
+            return run_service.events(run_id, after, 100, session), terminal
+
+    async def event_stream() -> AsyncIterator[str]:
+        nonlocal cursor
+        idle = 0
+        while True:
+            page, terminal = await run_in_threadpool(read_page, cursor)
+            for event in page.items:
+                cursor = event.sequence
+                yield f"id: {cursor}\nevent: run_event\ndata: {event.model_dump_json()}\n\n"
+            if page.next_after is not None:
+                continue
+            if terminal:
+                break
+            idle = 0 if page.items else idle + 1
+            if idle >= 15:
+                yield ": keep-alive\n\n"
+                idle = 0
+            await sleep(1)
+
+    return StreamingResponse(
+        event_stream(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/v1/runs/{run_id}/recommendations", response_model=RecommendationList, responses={**PENDING, **ERRORS}, tags=["recommendations"])
 def recommendations(run_id: str) -> RecommendationList:
-    pending()
+    with SessionLocal() as session:
+        return run_service.recommendations(run_id, session)
 
 
 @app.post("/api/v1/runs/{run_id}/decisions", response_model=Decision, status_code=201, responses={**PENDING, **ERRORS}, tags=["decisions"])
-def decision(run_id: str, _body: DecisionCreate, idempotency_key: str = Header(alias="Idempotency-Key")) -> Decision:
-    _ = idempotency_key
-    pending()
+def decision(run_id: str, body: DecisionCreate, idempotency_key: str = Header(alias="Idempotency-Key")) -> Decision:
+    with SessionLocal() as session:
+        return run_service.decide(run_id, idempotency_key, body, session)
 
 
 @app.get("/api/v1/runs/{run_id}/events", response_model=EventPage, responses={**PENDING, **ERRORS}, tags=["runs"])
 def events(run_id: str, after: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500)) -> EventPage:
-    _ = (after, limit)
-    pending()
+    if after >= 2**63:
+        raise HTTPException(422, "Курсор журнала превышает допустимый диапазон")
+    with SessionLocal() as session:
+        return run_service.events(run_id, after, limit, session)
 
 
 @app.get("/api/v1/runs/{run_id}/metrics", response_model=RunMetrics, responses={**PENDING, **ERRORS}, tags=["runs"])
-def metrics(run_id: str) -> RunMetrics:
-    pending()
+def metrics(run_id: str, response: Response) -> RunMetrics:
+    with SessionLocal() as session:
+        result = run_service.metrics(run_id, session)
+    response.headers["Content-Disposition"] = f'attachment; filename="run-{result.run_id}.json"'
+    return result
 
 
 @app.post("/api/v1/comparisons", response_model=Comparison, status_code=201, responses={**PENDING, **ERRORS}, tags=["comparisons"])
-def comparison(_body: ComparisonCreate) -> Comparison:
-    pending()
+def comparison(body: ComparisonCreate, response: Response) -> Comparison:
+    with SessionLocal() as session:
+        result = run_service.comparison(body, session)
+    response.headers["Content-Disposition"] = f'attachment; filename="comparison-{result.id}.json"'
+    return result
