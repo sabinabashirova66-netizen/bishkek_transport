@@ -64,7 +64,7 @@ type OptionProps = { item: Recommendation; status: Recommendation['status']; dis
 function Option({ item, status, disabled, confirm }: OptionProps) {
   const forecast = item.forecast
   const hold = item.kind === 'HOLD'
-  return <article className="decision-option" aria-label={actionLabels[item.kind]}>
+  return <article className="decision-option" aria-label={actionLabels[item.kind]} data-recommendation-id={item.id}>
     <header><h5>{actionLabels[item.kind]}</h5><span className="decision-status" data-status={status}>{statusLabels[status]}</span></header>
     <p>{item.reason}</p>
     {status === 'unavailable' && <p className="decision-warning">{item.unavailable_reason || 'Сервер не указал причину недоступности.'}</p>}

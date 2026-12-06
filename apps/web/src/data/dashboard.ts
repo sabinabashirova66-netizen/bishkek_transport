@@ -11,6 +11,6 @@ class ApiDashboardDataSource implements DashboardDataSource {
   }
 }
 export function createDashboardDataSource(): DashboardDataSource {
-  if (import.meta.env.DEV && import.meta.env.VITE_DATA_SOURCE !== 'api') return { kind: 'fixture', async load() { const { loadFixtureDashboard } = await import('./fixture-adapter'); return loadFixtureDashboard() } }
+  if (import.meta.env.DEV && import.meta.env.VITE_DATA_SOURCE === 'fixture') return { kind: 'fixture', async load() { const { loadFixtureDashboard } = await import('./fixture-adapter'); return loadFixtureDashboard() } }
   return new ApiDashboardDataSource(new ApiClient(import.meta.env.VITE_API_URL || '/api/v1'))
 }

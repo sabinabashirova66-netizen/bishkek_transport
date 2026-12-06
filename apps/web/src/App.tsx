@@ -77,6 +77,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const operation = useRef(false)
+  const clockRequest = useRef<Promise<Snapshot>>()
   const { snapshot, publish, refresh, error, transport } = useLiveRun(api, runId, online)
   const run = runs.find((item) => item.id === runId)
 
@@ -101,6 +102,50 @@ export default function App() {
   }, [online, source, requestKey])
 
   const observedStatus = snapshot?.status
+  const runSpeed = run?.speed ?? 1
+  useEffect(() => {
+    if (!online || !runId || observedStatus !== 'running') return
+    let timer: number | undefined
+    const lifetime = new AbortController()
+
+    async function tick() {
+      if (lifetime.signal.aborted) return
+      if (!operation.current && !clockRequest.current) {
+        const request = api.advance(runId, { simulation_seconds: Math.max(1, Math.floor(runSpeed)) })
+        clockRequest.current = request
+        try {
+          const next = await request
+          if (!lifetime.signal.aborted) publish(next)
+          if (next.status !== 'running') return
+        } catch (failure) {
+          if (!lifetime.signal.aborted) {
+            setActionError(failure instanceof Error ? failure.message : 'Не удалось продвинуть время.')
+            refresh()
+          }
+          return
+        } finally {
+          if (clockRequest.current === request) clockRequest.current = undefined
+        }
+      }
+      if (!lifetime.signal.aborted) timer = window.setTimeout(() => { void tick() }, 1000)
+    }
+
+    function start() {
+      timer = window.setTimeout(() => { void tick() }, 1000)
+      return new Promise<void>((resolve) => lifetime.signal.addEventListener('abort', () => resolve(), { once: true }))
+    }
+
+    // Only one tab of this origin should drive the clock for the same run.
+    if (navigator.locks) {
+      void navigator.locks.request(`akzhar-run-${runId}`, { signal: lifetime.signal }, start).catch(() => {})
+    } else {
+      void start()
+    }
+    return () => {
+      lifetime.abort()
+      window.clearTimeout(timer)
+    }
+  }, [api, online, observedStatus, publish, refresh, runId, runSpeed])
   useEffect(() => {
     if (!observedStatus) return
     setRuns((previous) => {
@@ -128,7 +173,10 @@ export default function App() {
     operation.current = true
     setBusy(true)
     setActionError('')
-    try { await action() }
+    try {
+      await clockRequest.current?.catch(() => {})
+      await action()
+    }
     catch (failure) {
       setActionError(failure instanceof Error ? failure.message : 'Не удалось изменить состояние прогона.')
       refresh()
