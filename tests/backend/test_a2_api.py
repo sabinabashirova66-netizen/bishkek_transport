@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -92,6 +93,8 @@ def test_run_lifecycle_and_public_json(client: TestClient) -> None:
         for item in page.items:
             expected = {
                 "RUN_STATUS": {"status"},
+                "RECOMMENDATION_CREATED": {"recommendation_id", "kind", "status"},
+                "RECOMMENDATION_EXPIRED": {"recommendation_id"},
                 "GPS": {"vehicle_id", "trip_id", "longitude", "latitude", "source"},
                 "BOARD": {"vehicle_id", "trip_id", "stop_id", "count", "source"},
                 "ALIGHT": {"vehicle_id", "trip_id", "stop_id", "count", "source"},
@@ -154,3 +157,45 @@ def test_snapshot_estimator_receives_only_observations(
     assert len(visits) == len(snapshot.measurements) > 0
     assert any(measurement.boardings.censored for measurement in snapshot.measurements)
     assert any(alert.kind == "CAPACITY_RISK" for alert in snapshot.alerts)
+
+def test_dispatch_decisions_are_idempotent_and_reserve_is_claimed_once(client: TestClient) -> None:
+    path = f"{RUNS}/{create(client, Policy.FIXED).id}"
+    first = client.get(f"{path}/recommendations").json()["items"]
+    no_action = next(item for item in first if item["kind"] == "NO_ACTION")
+    reject = {"recommendation_id": no_action["id"], "choice": "reject", "actor": "Диспетчер"}
+    headers = {"Idempotency-Key": "reject"}
+    rejected = client.post(f"{path}/decisions", json=reject, headers=headers)
+    assert rejected.status_code == 201
+    assert rejected.json()["execution_status"] == "not_applicable"
+    assert client.post(f"{path}/decisions", json=reject, headers=headers).json() == rejected.json()
+    assert client.post(f"{path}/decisions", json={**reject, "choice": "accept"}, headers=headers).status_code == 409
+
+    before = client.post(f"{path}/advance", json={"simulation_seconds": 1450}).json()
+    options = client.get(f"{path}/recommendations").json()["items"]
+    release = next(item for item in options if item["kind"] == "DISPATCH_RESERVE")
+    assert release["status"] == "available"
+    accept = {"recommendation_id": release["id"], "choice": "accept", "actor": "Диспетчер"}
+
+    def submit(key: str):
+        return client.post(f"{path}/decisions", json=accept, headers={"Idempotency-Key": key})
+
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(submit, ("release-a", "release-b")))
+    assert sorted(response.status_code for response in responses) == [201, 409]
+    winner = next(key for key, response in zip(("release-a", "release-b"), responses) if response.status_code == 201)
+    accepted = submit(winner).json()
+    assert accepted["execution_status"] == "pending"
+    same_time = client.get(f"{path}/snapshot").json()
+    assert same_time["measurements"] == before["measurements"]
+    assert same_time["vehicles"] == before["vehicles"]
+    remaining = client.get(f"{path}/recommendations").json()["items"]
+    assert any(item["kind"] == "DISPATCH_RESERVE" and item["status"] == "unavailable" for item in remaining)
+
+    next_step = client.post(f"{path}/advance", json={"simulation_seconds": 1}).json()
+    assert next_step["measurements"][:len(before["measurements"])] == before["measurements"]
+    assert submit(winner).json() == accepted
+    events = client.get(f"{path}/events", params={"limit": 500}).json()["items"]
+    executions = [item for item in events if item["kind"] == "DECISION_EXECUTION"]
+    assert len(executions) == 1
+    assert executions[0]["payload"]["execution_status"] == "applied"
+    assert executions[0]["occurred_at"] == next_step["simulation_time"]

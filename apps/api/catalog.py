@@ -7,6 +7,7 @@ from apps.api.models import (
     ApprovedTurnbackRecord, DirectionRecord, NetworkRecord, RoadSegmentRecord,
     RouteRecord, RouteStopRecord, ScenarioRecord, StopRecord,
 )
+from apps.api.recommender import OperatingLimits
 from apps.api.scenario_config import ScenarioConfig
 from apps.api.schemas import Network, Position, Route, RouteStop, Scenario, ScenarioCatalog, Stop
 
@@ -67,6 +68,33 @@ def read_network(session: Session) -> Network:
         ],
         road_segments={"type": "FeatureCollection", "features": segments} if segments else None,
         approved_turnbacks=list(turnbacks),
+    )
+
+
+def operating_limits(session: Session, route: Route, config: ScenarioConfig) -> OperatingLimits:
+    stops = tuple(stop.stop_id for stop in route.stop_sequence)
+    turnbacks = []
+    geometry = route.geometry or {}
+    coordinates = geometry.get("coordinates")
+    if (route.provenance == "verified" and geometry.get("type") == "LineString"
+            and isinstance(coordinates, list) and len(coordinates) >= 2
+            and all(isinstance(point, list) and len(point) >= 2
+                    and type(point[0]) in (float, int) and -180 <= point[0] <= 180
+                    and type(point[1]) in (float, int) and -90 <= point[1] <= 90 for point in coordinates)):
+        for turn in session.scalars(select(ApprovedTurnbackRecord)
+                                    .where(ApprovedTurnbackRecord.direction_id == route.direction_id)
+                                    .order_by(ApprovedTurnbackRecord.stop_id)):
+            seconds = turn.constraints.get("reserve_return_seconds")
+            if type(seconds) is int and seconds > 0 and turn.constraints.get("geometry_verified") is True:
+                turnbacks.append((turn.stop_id, seconds))
+    # This stop is permitted only in the illustrative simulation.
+    hold_stops = (
+        frozenset({"stop-intermediate-provisional"})
+        if route.direction_id == "akzhar-ibraimova-provisional" and route.provenance == "scenario"
+        else frozenset()
+    )
+    return OperatingLimits(
+        stops, config.capacity, config.cycle_minutes, config.planning_load_ratio, hold_stops, tuple(turnbacks),
     )
 
 

@@ -1,15 +1,18 @@
 """Private event calendar and passenger state for the one-direction simulation."""
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from hashlib import sha256
 from heapq import heappop, heappush
 from itertools import count
 import json
 from random import Random
 
-from apps.api.estimator import GpsReading, StopReading
+from apps.api.estimator import GpsReading, StopReading, timestamp
 from apps.api.observations import Observations
+from apps.api.recommender import HOLD_LIMIT_SECONDS, Command
 from apps.api.scenario_config import ScenarioConfig
 
 DURATION = 7200
@@ -65,6 +68,9 @@ class _Bus:
     trip_start: int = 0
     departure: int = 0
     arrival: int = 0
+    short_turn: tuple[int, int] | None = None
+    hold: tuple[int, int, Callable[[int, bool], None]] | None = None
+    release: Callable[[int, bool], None] | None = None
 
 
 class Simulation:
@@ -97,16 +103,54 @@ class Simulation:
     def manifest_hash(self) -> str:
         return self._manifest.digest
 
+    def arrival_estimates(self) -> tuple[tuple[str, datetime], ...]:
+        return tuple((bus.id, timestamp(bus.arrival)) for bus in self._buses
+                     if bus.hold is None and bus.short_turn is None and bus.next_stop is not None
+                     and bus.departure <= self.second < bus.arrival)
+
+    def ready_reserves(self) -> tuple[str, ...]:
+        return tuple(bus.id for bus in self._buses if bus.reserve)
+
+    def deployed_count(self) -> int:
+        return sum(not bus.reserve and bus.short_turn is None for bus in self._buses)
+
     def dispatch_reserve(self) -> bool:
-        """Schedule one ready reserve bus, for a future dispatcher command."""
-        if self.second >= DURATION:
+        ready = self.ready_reserves()
+        return bool(ready and self.schedule_command(Command("DISPATCH_RESERVE", ready[0]), lambda *_: None))
+
+    def schedule_command(self, command: Command, result: Callable[[int, bool], None]) -> bool:
+        if self.second + 1 > DURATION:
             return False
         for index, bus in enumerate(self._buses):
-            if bus.reserve:
-                bus.reserve = False
-                self._schedule(self.second, "start", index)
+            if bus.id != command.vehicle_id:
+                continue
+            if command.kind == "HOLD":
+                if (not 0 < command.seconds <= HOLD_LIMIT_SECONDS or bus.hold is not None or bus.short_turn is not None or bus.trip != command.trip_id
+                        or bus.next_stop is None or self._stops[bus.next_stop][0] != command.stop_id):
+                    return False
+                bus.hold = (bus.next_stop, command.seconds, result)
                 return True
+            if not bus.reserve:
+                return False
+            if command.kind == "SHORT_TURN":
+                turn = next((i for i, stop in enumerate(self._stops) if stop[0] == command.stop_id), None)
+                if turn is None or not 0 < turn < len(self._stops) - 1:
+                    return False
+                bus.short_turn = (turn, command.seconds)
+            bus.reserve = False
+            bus.release = result
+            self._schedule(self.second + 1, "start", index)
+            return True
         return False
+
+    def finish_commands(self) -> None:
+        for bus in self._buses:
+            if bus.hold is not None:
+                bus.hold[2](self.second, False)
+                bus.hold = None
+            if bus.release is not None:
+                bus.release(self.second, False)
+                bus.release = None
 
     def _schedule(self, second: int, kind: str, index: int) -> None:
         # Demand joins the queue before buses service the same timestamp.
@@ -124,6 +168,9 @@ class Simulation:
                 self._depart(index)
             elif kind == "return":
                 self._return(index)
+            elif kind == "reserve_ready":
+                self._buses[index].reserve = True
+                self._buses[index].short_turn = None
             else:
                 self._arrive(index, start=kind == "start")
         self.second = target
@@ -144,10 +191,34 @@ class Simulation:
         alighted = before - len(bus.onboard)
         self._alighted += alighted
         queue = self._queues[bus.stop]
-        boarded = min(len(queue), self._config.capacity - len(bus.onboard))
-        bus.onboard.extend(queue.popleft() for _ in range(boarded))
+        end = bus.short_turn[0] if bus.short_turn else len(self._stops) - 1
+        terminal = bus.stop == end
+        free = self._config.capacity - len(bus.onboard)
+        boarded = 0
+        if not terminal:
+            if bus.short_turn is None:
+                boarded = min(len(queue), free)
+                bus.onboard.extend(queue.popleft() for _ in range(boarded))
+            else:
+                # Only this extra trip has an announced interim terminus.
+                waiting: deque[_SimPassenger] = deque()
+                for passenger in queue:
+                    if boarded < free and passenger.destination <= end:
+                        bus.onboard.append(passenger)
+                        boarded += 1
+                    else:
+                        waiting.append(passenger)
+                self._queues[bus.stop] = waiting
         dwell = 5 + 2 * boarded + alighted
-        terminal = bus.stop == len(self._stops) - 1
+        if bus.hold is not None and bus.hold[0] == bus.stop:
+            _, delay, result = bus.hold
+            result(self.second, not terminal)
+            if not terminal:
+                dwell += delay
+            bus.hold = None
+        if start and bus.release is not None:
+            bus.release(self.second, True)
+            bus.release = None
         bus.next_stop = None if terminal else bus.stop + 1
         bus.departure = bus.arrival = self.second + dwell
         _, longitude, latitude = self._stops[bus.stop]
@@ -156,6 +227,7 @@ class Simulation:
         self._observations.stop(StopReading(
             self.second, bus.id, bus.trip, self._stops[bus.stop][0],
             alighted, boarded, self._config.capacity, terminal, starts_empty=start,
+            full_route=bus.short_turn is None,
         ))
         if terminal:
             self._schedule(self.second + dwell, "return", index)
@@ -171,7 +243,10 @@ class Simulation:
     def _return(self, index: int) -> None:
         bus = self._buses[index]
         bus.trip = None
-        self._schedule(max(self.second + self._cycle // 4, bus.trip_start + self._cycle), "start", index)
+        if bus.short_turn is not None:
+            self._schedule(self.second + bus.short_turn[1], "reserve_ready", index)
+        else:
+            self._schedule(max(self.second + self._cycle // 4, bus.trip_start + self._cycle), "start", index)
 
     def gps(self) -> tuple[GpsReading, ...]:
         readings = []

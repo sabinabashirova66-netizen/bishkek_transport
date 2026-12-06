@@ -107,13 +107,12 @@ def stream(run_id: str, last_event_id: int | None = Header(default=None, alias="
 
 @app.get("/api/v1/runs/{run_id}/recommendations", response_model=RecommendationList, responses={**PENDING, **ERRORS}, tags=["recommendations"])
 def recommendations(run_id: str) -> RecommendationList:
-    pending()
+    return run_service.recommendations(run_id)
 
 
 @app.post("/api/v1/runs/{run_id}/decisions", response_model=Decision, status_code=201, responses={**PENDING, **ERRORS}, tags=["decisions"])
-def decision(run_id: str, _body: DecisionCreate, idempotency_key: str = Header(alias="Idempotency-Key")) -> Decision:
-    _ = idempotency_key
-    pending()
+def decision(run_id: str, body: DecisionCreate, idempotency_key: str = Header(alias="Idempotency-Key")) -> Decision:
+    return run_service.decide(run_id, idempotency_key, body)
 
 
 @app.get("/api/v1/runs/{run_id}/events", response_model=EventPage, responses={**PENDING, **ERRORS}, tags=["runs"])

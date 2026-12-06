@@ -33,6 +33,7 @@ class StopReading:
     capacity: int
     terminal: bool
     starts_empty: bool = False
+    full_route: bool = True
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ class Estimator:
         self._seen: set[tuple[str, str, str]] = set()
         self._latest_trip: dict[tuple[str, str], StopMeasurement] = {}
         self._latest_stop: dict[str, StopMeasurement] = {}
+        self._full_route_measurements: list[StopMeasurement] = []
         self._history = set(history)
         self._headways: dict[str, deque[float]] = defaultdict(lambda: deque(maxlen=RECENT_HEADWAYS))
         self._profiles: list[SegmentLoad] = []
@@ -122,6 +124,10 @@ class Estimator:
     @property
     def measurements(self) -> list[StopMeasurement]:
         return self._measurements.copy()
+
+    @property
+    def full_route_measurements(self) -> list[StopMeasurement]:
+        return self._full_route_measurements.copy()
 
     @property
     def segment_profile(self) -> list[SegmentLoad]:
@@ -159,7 +165,7 @@ class Estimator:
                 load = measured(remaining + entries, "passengers", "derived_from_counters", at)
                 boarded.censored = not reading.terminal and load.value == reading.capacity
 
-        previous_stop = self._latest_stop.get(reading.stop_id)
+        previous_stop = self._latest_stop.get(reading.stop_id) if reading.full_route else None
         arrival_verified = (
             gps is not None and (gps.vehicle_id, gps.trip_id) == trip_key
             and gps.observed_second == reading.second and gps.position_at(reading.second) is not None
@@ -182,7 +188,9 @@ class Estimator:
         self._measurements.append(measurement)
         if previous_trip is None or at >= previous_trip.arrival_at:
             self._latest_trip[trip_key] = measurement
-        if previous_stop is None or at >= previous_stop.arrival_at:
+        if reading.full_route:
+            self._full_route_measurements.append(measurement)
+        if reading.full_route and (previous_stop is None or at >= previous_stop.arrival_at):
             self._latest_stop[reading.stop_id] = measurement
             self._update_estimates(measurement, previous_stop, reading)
         return measurement

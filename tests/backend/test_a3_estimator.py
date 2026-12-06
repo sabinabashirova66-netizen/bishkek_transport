@@ -155,7 +155,7 @@ def test_observation_boundary_has_only_scalar_readings(estimator: Estimator) -> 
     assert observed.page(0, 10).items[-1].payload["count"] is None
     assert {field.name for field in fields(reading)} == {
         "second", "vehicle_id", "trip_id", "stop_id", "alighted", "boarded",
-        "capacity", "terminal", "starts_empty",
+        "capacity", "terminal", "starts_empty", "full_route",
     }
     with pytest.raises(TypeError):
         estimator.stop(reading, queue=[], passengers=[])

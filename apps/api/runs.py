@@ -8,27 +8,33 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from apps.api.catalog import read_network
+from apps.api.catalog import operating_limits, read_network
+from apps.api.dispatch import Dispatch
 from apps.api.estimator import Estimator, timestamp
 from apps.api.models import ScenarioRecord
 from apps.api.observations import Observations
 from apps.api.scenario_config import ScenarioConfig
-from apps.api.schemas import ControlRequest, EventPage, Run, RunCreate, RunStatus, Snapshot
+from apps.api.recommender import Fleet, OperatingLimits, recommend
+from apps.api.schemas import (
+    ControlRequest, Decision, DecisionCreate, EventPage, RecommendationList, Run, RunCreate, RunStatus, Snapshot,
+)
 from apps.api.simulation import DURATION, Simulation
 
-MODEL_VERSION = "a3-v1"
+MODEL_VERSION = "a4-v1"
 
 
 class _LiveRun:
     def __init__(
         self, body: RunCreate, config: ScenarioConfig,
-        stops: tuple[tuple[str, float, float], ...], direction_id: str,
+        stops: tuple[tuple[str, float, float], ...], direction_id: str, limits: OperatingLimits,
     ) -> None:
         run_id = str(uuid4())
         estimator = Estimator(direction_id, tuple(stop[0] for stop in stops))
         self.observations = Observations(run_id, estimator)
         self.simulation = Simulation(config, stops, body.seed, self.observations)
         self.capacity = config.capacity
+        self.limits = limits
+        self.dispatch = Dispatch(run_id, self.observations)
         self.record = Run(
             id=run_id, scenario_id=body.scenario_id, policy=body.policy, seed=body.seed,
             status=RunStatus.created, created_at=datetime.now(UTC), simulation_time=timestamp(0),
@@ -40,6 +46,22 @@ class _LiveRun:
     def transition(self, status: RunStatus) -> None:
         self.record.status = status
         self.observations.event(self.simulation.second, "RUN_STATUS", {"status": status.value})
+
+    def recommendations(self) -> RecommendationList:
+        second = self.simulation.second
+        options = []
+        if self.record.status in (RunStatus.created, RunStatus.running, RunStatus.paused):
+            estimator = self.observations.estimator
+            fleet = Fleet(
+                self.simulation.deployed_count(), self.simulation.ready_reserves(),
+                tuple(estimator.vehicle(gps, self.capacity, second) for gps in self.simulation.gps()),
+                self.simulation.arrival_estimates(),
+            )
+            options = recommend(
+                self.record.id, timestamp(second), self.limits, fleet,
+                estimator.full_route_measurements, estimator.segment_profile,
+            )
+        return self.dispatch.refresh(second, options)
 
     def snapshot(self) -> Snapshot:
         estimator = self.observations.estimator
@@ -84,7 +106,7 @@ class RunService:
             (stop.stop_id, positions[stop.stop_id].longitude, positions[stop.stop_id].latitude)
             for stop in route.stop_sequence
         )
-        run = _LiveRun(body, config, stops, route.direction_id)
+        run = _LiveRun(body, config, stops, route.direction_id, operating_limits(session, route, config))
         with self._lock:
             self._runs[run.record.id] = run
             return run.record.model_copy()
@@ -105,11 +127,15 @@ class RunService:
             try:
                 run.simulation.advance(seconds)
             except Exception:
+                run.simulation.finish_commands()
                 run.transition(RunStatus.failed)
+                run.recommendations()
                 raise
             run.record.simulation_time = timestamp(run.simulation.second)
             if run.simulation.second == DURATION:
+                run.simulation.finish_commands()
                 run.transition(RunStatus.completed)
+            run.recommendations()
             return run.snapshot()
 
     def control(self, run_id: str, body: ControlRequest) -> Run:
@@ -133,6 +159,21 @@ class RunService:
     def snapshot(self, run_id: str) -> Snapshot:
         with self._lock:
             return self._find(run_id).snapshot()
+
+    def recommendations(self, run_id: str) -> RecommendationList:
+        with self._lock:
+            return self._find(run_id).recommendations()
+
+    def decide(self, run_id: str, key: str, body: DecisionCreate) -> Decision:
+        with self._lock:
+            run = self._find(run_id)
+            if not key.strip():
+                raise HTTPException(422, "Требуется непустой ключ идемпотентности.")
+            replay = run.dispatch.replay(key, body)
+            if replay is not None:
+                return replay
+            run.recommendations()
+            return run.dispatch.decide(run.simulation.second, key, body, run.simulation.schedule_command)
 
     def events(self, run_id: str, after: int, limit: int) -> EventPage:
         with self._lock:
