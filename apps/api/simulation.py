@@ -8,7 +8,7 @@ from hashlib import sha256
 from heapq import heappop, heappush
 from itertools import count
 from math import ceil
-from statistics import mean
+from statistics import mean, pstdev
 import json
 from random import Random
 
@@ -36,6 +36,7 @@ class _Manifest:
     demand: tuple[_SimPassenger, ...]
     traffic: tuple[tuple[int, ...], ...]
     digest: str
+    traffic_window: int = TRAFFIC_WINDOW
 
 
 def _manifest(config: ScenarioConfig, stop_ids: tuple[str, ...], seed: int) -> _Manifest:
@@ -50,15 +51,23 @@ def _manifest(config: ScenarioConfig, stop_ids: tuple[str, ...], seed: int) -> _
             break
         origin = demand_rng.choices(range(legs), weights=range(legs, 0, -1))[0]
         demand.append(_SimPassenger(int(second), origin, demand_rng.randrange(origin + 1, legs + 1), len(demand)))
+    # External disruption on alternating nominal dispatch slots at the first leg.
+    # Its clock is shared by all policies, independently of their actual departures.
+    nominal_seconds = config.cycle_minutes * 60 / config.active_vehicles
+    traffic_window = 60 if config.alternating_delay_seconds else TRAFFIC_WINDOW
     traffic = tuple(
-        tuple(traffic_rng.randrange(0, 91) for _ in range(legs))
-        for _ in range(DURATION // TRAFFIC_WINDOW)
+        tuple(
+            traffic_rng.randrange(config.traffic_jitter_seconds + 1)
+            + (config.alternating_delay_seconds if leg == 0 and int(bucket * traffic_window / nominal_seconds) % 2 else 0)
+            for leg in range(legs)
+        )
+        for bucket in range(ceil(DURATION / traffic_window))
     )
     encoded = json.dumps([
-        config.model_dump(), stop_ids, seed, DURATION, TRAFFIC_WINDOW,
+        config.manifest_parameters(), stop_ids, seed, DURATION, traffic_window,
         [(p.second, p.origin, p.destination) for p in demand], traffic,
     ], sort_keys=True, separators=(",", ":"))
-    return _Manifest(tuple(demand), traffic, sha256(encoded.encode()).hexdigest())
+    return _Manifest(tuple(demand), traffic, sha256(encoded.encode()).hexdigest(), traffic_window)
 
 
 @dataclass
@@ -97,6 +106,9 @@ class Simulation:
         self._boarded_waits: list[int] = []
         self._overloaded_trips: set[str] = set()
         self._origin_arrivals: list[int] = []
+        self._departures: list[list[int]] = [[] for _ in stops[:-1]]
+        self._denials: set[tuple[str, str]] = set()
+        self._full_segments: set[tuple[str, str]] = set()
         self._served_bus_seconds = 0
         self._cycle = config.cycle_minutes * 60
         self._leg_seconds = max(1, self._cycle // (2 * (len(stops) - 1)))
@@ -224,6 +236,7 @@ class Simulation:
                 else:
                     waiting.append(passenger)
                     self._overloaded_trips.add(bus.trip)
+                    self._denials.add((self._stops[bus.stop][0], bus.trip))
                     self._missed_first += int(first_attempt)
             self._queues[bus.stop] = waiting
         dwell = 5 + 2 * boarded + alighted
@@ -253,7 +266,12 @@ class Simulation:
 
     def _depart(self, index: int) -> None:
         bus = self._buses[index]
-        bucket = min(self.second // TRAFFIC_WINDOW, len(self._manifest.traffic) - 1)
+        assert bus.trip is not None
+        if bus.short_turn is None:
+            self._departures[bus.stop].append(self.second)
+        if len(bus.onboard) == self._config.capacity:
+            self._full_segments.add((self._stops[bus.stop][0], bus.trip))
+        bucket = min(self.second // self._manifest.traffic_window, len(self._manifest.traffic) - 1)
         bus.arrival = self.second + self._leg_seconds + self._manifest.traffic[bucket][bus.stop]
         self._schedule(bus.arrival, "arrive", index)
 
@@ -286,6 +304,42 @@ class Simulation:
             readings.append(GpsReading(bus.id, bus.trip, longitude, latitude, next_id, self.second))
         return tuple(readings)
 
+
+    def research_metrics(
+        self, estimates: list[tuple[str, int, int, float | None]],
+        alerts: set[tuple[str, str]],
+    ) -> dict[str, object]:
+        if self.second != DURATION:
+            raise ValueError("Research metrics require a completed run")
+        errors = []
+        for stop_id, start, end, rate in estimates:
+            if rate is None or end <= start:
+                continue
+            actual = sum(
+                start <= passenger.second < end and self._stops[passenger.origin][0] == stop_id
+                for passenger in self._manifest.demand
+            ) * 3600 / (end - start)
+            errors.append(abs(rate - actual))
+        deviations = {}
+        for stop, departures in zip(self._stops, self._departures):
+            gaps = [b - a for a, b in zip(departures, departures[1:])]
+            deviations[stop[0]] = {
+                "intervals": len(gaps),
+                "sd_minutes": pstdev(gaps) / 60 if len(gaps) > 1 else None,
+            }
+        origin_gaps = [b - a for a, b in zip(self._origin_arrivals, self._origin_arrivals[1:])]
+        return {
+            "origin_arrival_sd_minutes": pstdev(origin_gaps) / 60 if len(origin_gaps) > 1 else None,
+            "departure_headways": deviations,
+            "full_trip_segments": len(self._full_segments),
+            "passengers_arrived": self._generated,
+            "waiting_at_horizon": sum(map(len, self._queues)),
+            "demand_samples": len(estimates),
+            "demand_available": len(errors),
+            "demand_mae_passengers_per_hour": mean(errors) if errors else None,
+            "capacity_alerts": len(alerts),
+            "false_capacity_alerts": len(alerts - self._denials),
+        }
 
     def metrics(self, run_id: str, completed_at: datetime, rejections: int) -> RunMetrics:
         if self.second != DURATION:

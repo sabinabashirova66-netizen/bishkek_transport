@@ -33,7 +33,8 @@ from apps.api.schemas import (
 from apps.api.simulation import DURATION, Simulation
 
 logger = logging.getLogger(__name__)
-MODEL_VERSION = "a5-v1"
+MODEL_VERSION = "a6-v1"
+SUPPORTED_MODELS = {MODEL_VERSION, "a5-v1"}
 TERMINAL = {RunStatus.completed, RunStatus.failed}
 TRANSITIONS = {
     (RunStatus.created, "run"): RunStatus.running,
@@ -206,7 +207,7 @@ class RunService:
         positions = {stop.id: stop.position for stop in network.stops}
         limits = operating_limits(session, route, config)
         inputs = {
-            "config": config.model_dump(), "direction_id": route.direction_id,
+            "config": config.manifest_parameters(), "direction_id": route.direction_id,
             "geometry": route.geometry, "hold_stops": sorted(limits.hold_stops),
             "turnbacks": limits.turnbacks,
             "stops": [(link.stop_id, positions[link.stop_id].longitude, positions[link.stop_id].latitude)
@@ -236,7 +237,7 @@ class RunService:
         # parameters, avoiding stale read-to-write upgrades in concurrent workers.
         session.execute(update(RunRecord).where(RunRecord.id == run_id).values(speed=RunRecord.speed))
         record = require_run(session, run_id)
-        if record.model_version != MODEL_VERSION:
+        if record.model_version not in SUPPORTED_MODELS:
             raise HTTPException(409, "Версия модели прогона недоступна")
         operations = record.parameters["operations"]
         with self._cache_lock:

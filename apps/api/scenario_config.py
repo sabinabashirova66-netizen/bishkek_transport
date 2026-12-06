@@ -20,6 +20,13 @@ class ScenarioConfig(BaseModel):
     reserve_vehicles: int = Field(ge=0)
     planning_load_ratio: float = Field(gt=0, le=1, allow_inf_nan=False)
 
+    traffic_jitter_seconds: int = Field(default=90, ge=0, le=600)
+    alternating_delay_seconds: int = Field(default=0, ge=0, le=600)
+
+    def manifest_parameters(self) -> dict[str, object]:
+        # Preserve the original A5 digest for legacy configurations.
+        return self.model_dump(exclude_defaults=True)
+
     def parameter_labels(self) -> dict[str, str]:
         return {
             "capacity": "Вместимость автобуса, чел.",
