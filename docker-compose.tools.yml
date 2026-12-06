@@ -1,0 +1,6 @@
+services:
+  node-tools:
+    image: node:20-alpine
+    working_dir: /project
+    volumes:
+      - ./:/project

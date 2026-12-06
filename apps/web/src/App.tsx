@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiClient } from './api/client'
+import { DecisionPanel } from './components/DecisionPanel'
+import { AnalysisCharts, DemoAnalysis } from './components/Analysis'
+import { LiveMap, type MapSelection } from './components/LiveMap'
+import { Comparison } from './components/Comparison'
+import { RunControls } from './components/RunControls'
+import { useLiveRun } from './data/live-run'
+import { numeric } from './data/analysis'
+import { decisionTime } from './data/decisions'
+import type { ControlRequest, Policy, Run, Snapshot } from './api/types'
+import { createDashboardDataSource, type DashboardBootstrap } from './data/dashboard'
+type Tab = 'dispatcher' | 'analysis' | 'comparison'
+type ViewState = 'auto' | 'loading' | 'ready' | 'empty' | 'error' | 'offline'
+type LoadState = { kind: 'loading' } | { kind: 'ready'; data: DashboardBootstrap } | { kind: 'empty'; data: DashboardBootstrap } | { kind: 'error'; message: string }
+const tabs: Array<{ id: Tab; label: string }> = [{ id: 'dispatcher', label: 'Диспетчер' }, { id: 'analysis', label: 'Анализ' }, { id: 'comparison', label: 'Сравнение' }]
+const previewStates: Array<{ id: ViewState; label: string }> = [{ id: 'auto', label: 'Автоматически' }, { id: 'loading', label: 'Загрузка' }, { id: 'ready', label: 'Рабочий вид' }, { id: 'empty', label: 'Нет данных' }, { id: 'error', label: 'Ошибка' }, { id: 'offline', label: 'Нет соединения' }]
+function StatePanel({ kind, message, retry }: { kind: Exclude<ViewState, 'auto' | 'ready'>; message?: string; retry: () => void }) {
+  const content = { loading: ['Загружаем рабочее пространство', 'Проверяем соединение, сценарии и готовность картографических данных.', '…'], empty: ['Данных пока нет', 'Выберите доступный сценарий или дождитесь его публикации сервером.', '○'], error: ['Не удалось загрузить данные', message ?? 'Сервер временно не отвечает. Повторите запрос.', '!'], offline: ['Соединение потеряно', 'Новые данные будут доступны после восстановления связи.', '↯'] }[kind]
+  return <div className={`state-panel state-${kind}`} role={kind === 'error' || kind === 'offline' ? 'alert' : 'status'}><span className="status-icon" aria-hidden="true">{content[2]}</span><h2>{content[0]}</h2><p>{content[1]}</p>{kind !== 'loading' && <button className="button secondary" type="button" onClick={retry}>Повторить</button>}{kind === 'loading' && <div className="loading-line" aria-hidden="true" />}</div>
+}
+function DispatcherWorkspace({ data, demo, online, api, runId, snapshot }: {
+  data?: DashboardBootstrap; demo: boolean; online: boolean; api: ApiClient; runId: string; snapshot?: Snapshot
+}) {
+  const [selection, setSelection] = useState<MapSelection | null>(null)
+  const selectObject = useCallback((value: MapSelection) => setSelection(value), [])
+  const vehicle = selection?.kind === 'vehicle' ? snapshot?.vehicles.find((vehicle) => vehicle.vehicle_id === selection.id) : undefined
+  const load = vehicle ? numeric(vehicle.load) : null
+  const lastStop = vehicle && snapshot?.measurements.reduce<Snapshot['measurements'][number] | undefined>((latest, row) => {
+    if (row.vehicle_id !== vehicle.vehicle_id || row.trip_id !== vehicle.trip_id) return latest
+    return !latest || Date.parse(row.arrival_at) > Date.parse(latest.arrival_at) ? row : latest
+  }, undefined)
+  const stopName = (id: string) => data?.network.stops.find((stop) => stop.id === id)?.name ?? id
+
+  return <div className="workspace-grid">
+    <section className="map-card" aria-labelledby="map-title">
+      <div className="card-heading"><h2 id="map-title">Карта направления</h2></div>
+      <LiveMap onSelection={selectObject} demo={demo && !runId} snapshot={snapshot} />
+      {vehicle && <div className="map-detail-panel">
+        <h3>Автобус {vehicle.vehicle_id}</h3>
+        <p>{load === null ? 'Загрузка неизвестна' : `Загрузка · ${load} из ${vehicle.capacity} пасс.`}</p>
+        {vehicle.next_stop_id && <p>Следующая остановка · {stopName(vehicle.next_stop_id)}</p>}
+        {lastStop && <p>{stopName(lastStop.stop_id)} · вошли {numeric(lastStop.boardings) ?? '—'} · вышли {numeric(lastStop.alightings) ?? '—'}</p>}
+      </div>}
+      {selection && selection.kind !== 'vehicle' && <div className="map-detail-panel" aria-live="polite">
+        <span className={`detail-kind kind-${selection.kind}`}>{selection.kind === 'stop' ? 'Остановка' : selection.kind === 'street' ? 'Улица' : 'Участок'}</span>
+        <h3>{selection.title}</h3><p className="detail-subtitle">{selection.subtitle}</p>
+        <ul>{selection.details.map((detail) => <li key={detail}>{detail}</li>)}</ul>
+      </div>}
+    </section>
+    <DecisionPanel api={api} runId={runId} snapshot={snapshot} demo={demo && !runId} network={data?.network} online={online} />
+  </div>
+}
+
+const apiUrl = import.meta.env.VITE_API_URL || '/api/v1'
+const storageKey = `akzhar-runs:${apiUrl}`
+const qualityLabels = { high: 'Высокое', medium: 'Среднее', low: 'Низкое', insufficient_data: 'Недостаточно данных' }
+const transportLabels = { connecting: 'Подключаемся', stream: 'Поток событий', polling: 'Опрос API · восстанавливаем поток', offline: 'Соединение потеряно', finished: 'Поток событий закрыт' }
+
+function savedRuns(): Run[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+    return Array.isArray(value) ? value : []
+  } catch { return [] }
+}
+
+export default function App() {
+  const source = useMemo(() => createDashboardDataSource(), [])
+  const api = useMemo(() => new ApiClient(apiUrl), [])
+  const [tab, setTab] = useState<Tab>('dispatcher')
+  const [load, setLoad] = useState<LoadState>({ kind: 'loading' })
+  const [online, setOnline] = useState(navigator.onLine)
+  const [preview, setPreview] = useState<ViewState>('auto')
+  const [requestKey, setRequestKey] = useState(0)
+  const [runId, setRunId] = useState(() => new URLSearchParams(window.location.search).get('run_id')?.trim() ?? '')
+  const [runs, setRuns] = useState(savedRuns)
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const operation = useRef(false)
+  const { snapshot, publish, refresh, error, transport } = useLiveRun(api, runId, online)
+  const run = runs.find((item) => item.id === runId)
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update) }
+  }, [])
+  useEffect(() => {
+    if (!online) return
+    let active = true
+    setLoad((previous) => previous.kind === 'ready' ? previous : { kind: 'loading' })
+    source.load().then((data) => {
+      if (active) setLoad(data.scenarios.items.length ? { kind: 'ready', data } : { kind: 'empty', data })
+    }).catch((failure: unknown) => {
+      if (active) setLoad((previous) => previous.kind === 'ready' ? previous : {
+        kind: 'error', message: failure instanceof Error ? failure.message : 'Произошла неизвестная ошибка',
+      })
+    })
+    return () => { active = false }
+  }, [online, source, requestKey])
+
+  const observedStatus = snapshot?.status
+  useEffect(() => {
+    if (!observedStatus) return
+    setRuns((previous) => {
+      const entry = previous.find((item) => item.id === runId)
+      if (!entry || entry.status === observedStatus || entry.status === 'completed' || entry.status === 'failed') return previous
+      return previous.map((item) => item.id === runId ? { ...item, status: observedStatus } : item)
+    })
+  }, [runId, observedStatus])
+  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(runs)) } catch { /* Storage is optional. */ } }, [runs])
+
+  function saveRun(value: Run) {
+    setRuns((previous) => [value, ...previous.filter((item) => item.id !== value.id)])
+  }
+
+  function selectRun(id: string) {
+    setActionError('')
+    setRunId(id)
+    const url = new URL(window.location.href)
+    url.searchParams.set('run_id', id)
+    window.history.replaceState(null, '', url)
+  }
+
+  async function perform(action: () => Promise<void>) {
+    if (operation.current || !online) return
+    operation.current = true
+    setBusy(true)
+    setActionError('')
+    try { await action() }
+    catch (failure) {
+      setActionError(failure instanceof Error ? failure.message : 'Не удалось изменить состояние прогона.')
+      refresh()
+    } finally {
+      operation.current = false
+      setBusy(false)
+    }
+  }
+
+  const create = (scenario_id: string, policy: Policy, seed: number) => perform(async () => {
+    const created = await api.createRun({ scenario_id, policy, seed })
+    saveRun(created)
+    selectRun(created.id)
+    setTab('dispatcher')
+  })
+  const control = (body: ControlRequest) => perform(async () => {
+    saveRun(await api.control(runId, body))
+    refresh()
+  })
+  const step = () => perform(async () => {
+    publish(await api.advance(runId, { simulation_seconds: 60 }))
+  })
+  const shown = preview === 'auto' ? online ? load.kind : 'offline' : preview
+  const data = load.kind === 'ready' || load.kind === 'empty' ? load.data : undefined
+  const demo = source.kind === 'fixture'
+  const retry = () => { setPreview('auto'); setRequestKey((value) => value + 1); refresh() }
+  const showDispatcher = tab === 'dispatcher' && (shown === 'ready' || preview === 'auto')
+  return <div className="app-shell">
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark" aria-hidden="true">АЖ</span><div><p>Транспортная панель</p><h1>Диспетчерская · Ак-Жар</h1></div></div>
+      <div className="header-status">
+        <span className="simulation-badge">Симуляция</span>
+        <div><span>Время сценария · Бишкек</span><strong>{snapshot ? decisionTime(snapshot.simulation_time) : '—'}</strong></div>
+        <div><span>Качество данных</span><strong className="muted-value">{snapshot ? qualityLabels[snapshot.data_quality] : 'Нет данных'}</strong></div>
+      </div>
+    </header>
+    <main>
+      <nav className="tabs" aria-label="Разделы диспетчерской">{tabs.map((item) => <button key={item.id} type="button" className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>{item.label}</button>)}</nav>
+      {(!demo || runId) && <RunControls key={runId} scenarios={demo ? [] : data?.scenarios.items ?? []} run={run} runId={runId}
+        status={snapshot?.status ?? run?.status} disabled={busy || !online} create={create} selectRun={selectRun} control={control} step={step} />}
+      {import.meta.env.DEV && demo && <label className="preview-control"><span>Состояние экрана</span><select value={preview} onChange={(event) => setPreview(event.target.value as ViewState)}>{previewStates.map((state) => <option value={state.id} key={state.id}>{state.label}</option>)}</select></label>}
+      {runId && <div className="run-connection" role="status">{transportLabels[transport]}</div>}
+      {(actionError || error && runId) && <p className="run-connection" role="alert">{actionError || error}</p>}
+      <div className="content-area">
+        {tab === 'dispatcher' && shown !== 'ready' && <StatePanel kind={shown as Exclude<ViewState, 'auto' | 'ready'>} message={load.kind === 'error' ? load.message : undefined} retry={retry} />}
+        {showDispatcher && <DispatcherWorkspace key={runId} data={data} demo={demo} online={online} api={api} runId={runId} snapshot={snapshot} />}
+        {tab === 'analysis' && (import.meta.env.DEV && demo && !runId ? <DemoAnalysis network={data?.network} /> :
+          <section className="analysis-workspace run-analysis" aria-labelledby="analysis-title">
+            <h2 id="analysis-title">Анализ</h2>
+            {snapshot ? <><p>Прогон · {snapshot.run_id}</p><AnalysisCharts key={runId} snapshot={snapshot} network={data?.network} /></>
+              : <p role="status">{runId && !error ? 'Загружаем снимок прогона…' : 'Откройте прогон, чтобы увидеть измерения.'}</p>}
+          </section>)}
+        {tab === 'comparison' && <Comparison api={api} runs={runs} online={online} />}
+      </div>
+      <footer className="page-footer"><span>Источник данных · {demo && !runId ? 'учебный адаптер интерфейса' : 'API проекта'}</span><span>Часовой пояс · Бишкек</span></footer>
+    </main>
+  </div>
+}

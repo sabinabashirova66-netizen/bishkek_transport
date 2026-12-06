@@ -1,0 +1,38 @@
+import type { AdvanceRequest, Comparison, ComparisonCreate, ControlRequest, Decision, DecisionCreate, EventPage, Health, Network, RecommendationList, Run, RunCreate, RunMetrics, ScenarioCatalog, Snapshot } from './types'
+
+export class ApiClientError extends Error {
+  constructor(message: string, public readonly status: number, public readonly code = 'HTTP_ERROR', public readonly details?: Record<string, unknown> | null) { super(message) }
+}
+export class ApiClient {
+  constructor(private readonly baseUrl = '/api/v1', private readonly fetcher: typeof fetch = fetch) {}
+  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+    let response: Response
+    const headers = new Headers(init?.headers)
+    headers.set('Accept', 'application/json')
+    try { response = await this.fetcher(`${this.baseUrl}${path}`, { ...init, headers }) }
+    catch { throw new ApiClientError('Не удалось соединиться с сервером', 0, 'NETWORK_ERROR') }
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { code?: string; message?: string; details?: Record<string, unknown> | null } | null
+      throw new ApiClientError(body?.message ?? `Сервер вернул ошибку ${response.status}`, response.status, body?.code, body?.details)
+    }
+    return response.json() as Promise<T>
+  }
+  private json(method: string, body: unknown, extraHeaders?: HeadersInit): RequestInit {
+    const headers = new Headers(extraHeaders)
+    headers.set('Content-Type', 'application/json')
+    return { method, headers, body: JSON.stringify(body) }
+  }
+  health = () => this.request<Health>('/health')
+  network = () => this.request<Network>('/network')
+  scenarios = () => this.request<ScenarioCatalog>('/scenarios')
+  createRun = (body: RunCreate) => this.request<Run>('/runs', this.json('POST', body))
+  advance = (runId: string, body: AdvanceRequest) => this.request<Snapshot>(`/runs/${encodeURIComponent(runId)}/advance`, this.json('POST', body))
+  control = (runId: string, body: ControlRequest) => this.request<Run>(`/runs/${encodeURIComponent(runId)}/control`, this.json('POST', body))
+  snapshot = (runId: string, signal?: AbortSignal) => this.request<Snapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`, { signal })
+  recommendations = (runId: string) => this.request<RecommendationList>(`/runs/${encodeURIComponent(runId)}/recommendations`)
+  decide = (runId: string, body: DecisionCreate, idempotencyKey: string) => this.request<Decision>(`/runs/${encodeURIComponent(runId)}/decisions`, this.json('POST', body, { 'Idempotency-Key': idempotencyKey }))
+  events = (runId: string, after = 0, limit = 100) => this.request<EventPage>(`/runs/${encodeURIComponent(runId)}/events?after=${after}&limit=${limit}`)
+  metrics = (runId: string) => this.request<RunMetrics>(`/runs/${encodeURIComponent(runId)}/metrics`)
+  compare = (body: ComparisonCreate) => this.request<Comparison>('/comparisons', this.json('POST', body))
+  streamUrl = (runId: string) => `${this.baseUrl}/runs/${encodeURIComponent(runId)}/stream`
+}
