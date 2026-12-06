@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-05",
+  "bbox": [
+    74.59,
+    42.865,
+    74.64,
+    42.97
+  ],
+  "source": "OpenStreetMap contributors via Overpass API",
+  "source_url": "https://overpass-api.de/api/interpreter",
+  "license": "ODbL 1.0",
+  "attribution": "© OpenStreetMap contributors",
+  "route_status": "Учебный коридор на реальных улицах; официальная геометрия маршрута № 31 не подтверждена",
+  "route_vertex_count": 249,
+  "road_feature_count": 936,
+  "stop_count": 15
+}
