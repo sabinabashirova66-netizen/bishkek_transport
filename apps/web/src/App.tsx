@@ -77,6 +77,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const operation = useRef(false)
+  const clockRequest = useRef<Promise<Snapshot>>()
   const { snapshot, publish, refresh, error, transport } = useLiveRun(api, runId, online)
   const run = runs.find((item) => item.id === runId)
 
@@ -109,10 +110,11 @@ export default function App() {
 
     async function tick() {
       if (lifetime.signal.aborted) return
-      if (!operation.current) {
-        operation.current = true
+      if (!operation.current && !clockRequest.current) {
+        const request = api.advance(runId, { simulation_seconds: Math.max(1, Math.floor(runSpeed)) })
+        clockRequest.current = request
         try {
-          const next = await api.advance(runId, { simulation_seconds: Math.max(1, Math.floor(runSpeed)) })
+          const next = await request
           if (!lifetime.signal.aborted) publish(next)
           if (next.status !== 'running') return
         } catch (failure) {
@@ -122,7 +124,7 @@ export default function App() {
           }
           return
         } finally {
-          operation.current = false
+          if (clockRequest.current === request) clockRequest.current = undefined
         }
       }
       if (!lifetime.signal.aborted) timer = window.setTimeout(() => { void tick() }, 1000)
@@ -171,7 +173,10 @@ export default function App() {
     operation.current = true
     setBusy(true)
     setActionError('')
-    try { await action() }
+    try {
+      await clockRequest.current?.catch(() => {})
+      await action()
+    }
     catch (failure) {
       setActionError(failure instanceof Error ? failure.message : 'Не удалось изменить состояние прогона.')
       refresh()

@@ -42,7 +42,8 @@ def read_network(session: Session, network_id: str | None = None) -> Network:
         )
     segments = [
         {"type": "Feature", "id": segment.id, "geometry": segment.geometry,
-         "properties": {**segment.constraints, "provenance": segment.provenance}}
+         "properties": (segment.constraints if network.id == MAP_NETWORK_ID else
+                        {"provenance": segment.provenance, "constraints": segment.constraints})}
         for segment in session.scalars(
             select(RoadSegmentRecord).where(RoadSegmentRecord.network_id == network.id)
             .order_by(RoadSegmentRecord.id)
@@ -102,9 +103,10 @@ def operating_limits(session: Session, route: Route, config: ScenarioConfig) -> 
 
 
 def read_scenarios(session: Session) -> ScenarioCatalog:
+    network_id = MAP_NETWORK_ID if session.get(NetworkRecord, MAP_NETWORK_ID) else NETWORK_ID
     items = []
     for record in session.scalars(
-        select(ScenarioRecord).join(RouteRecord).where(RouteRecord.network_id.in_((NETWORK_ID, MAP_NETWORK_ID)))
+        select(ScenarioRecord).join(RouteRecord).where(RouteRecord.network_id == network_id)
         .order_by(ScenarioRecord.id)
     ):
         config = ScenarioConfig.model_validate(record.config)

@@ -16,25 +16,6 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 
-def verify_stream(base, path, sequence):
-    cursor = sequence - 3
-    journal, _ = request(base, f"{path}/events?after={cursor}")
-    target = urlsplit(base)
-    connection = HTTPConnection(target.hostname, target.port, timeout=30)
-    try:
-        connection.request("GET", "/api/v1" + path + "/stream", headers={"Last-Event-ID": str(cursor)})
-        response = connection.getresponse()
-        assert response.status == 200
-        assert response.getheader("Content-Type").startswith("text/event-stream")
-        frames = response.read().decode("utf-8")
-        ids = [int(value) for value in re.findall(r"^id: (\d+)$", frames, re.MULTILINE)]
-        assert ids == [event["sequence"] for event in journal["items"]] == list(range(cursor + 1, sequence + 1))
-        events = [json.loads(data) for data in re.findall(r"^data: (.+)$", frames, re.MULTILINE)]
-        assert events == journal["items"]
-    finally:
-        connection.close()
-
-
 POLICIES = ("FIXED", "HEADWAY", "CAPACITY_AWARE")
 SCENARIOS = {"a7-headway": "HOLD", "a7-overload": "DISPATCH_RESERVE"}
 
@@ -52,6 +33,25 @@ def request(base, path, body=None, status=200, headers=None):
         raw = response.read()
         assert response.status == status, (path, response.status, raw)
         return json.loads(raw), dict(response.getheaders())
+    finally:
+        connection.close()
+
+
+def verify_stream(base, path, sequence):
+    cursor = sequence - 3
+    journal, _ = request(base, f"{path}/events?after={cursor}")
+    target = urlsplit(base)
+    connection = HTTPConnection(target.hostname, target.port, timeout=30)
+    try:
+        connection.request("GET", "/api/v1" + path + "/stream", headers={"Last-Event-ID": str(cursor)})
+        response = connection.getresponse()
+        assert response.status == 200
+        assert response.getheader("Content-Type").startswith("text/event-stream")
+        frames = response.read().decode("utf-8")
+        ids = [int(value) for value in re.findall(r"^id: (\d+)$", frames, re.MULTILINE)]
+        assert ids == [event["sequence"] for event in journal["items"]] == list(range(cursor + 1, sequence + 1))
+        events = [json.loads(data) for data in re.findall(r"^data: (.+)$", frames, re.MULTILINE)]
+        assert events == journal["items"]
     finally:
         connection.close()
 
@@ -81,6 +81,7 @@ def smoke(base):
             assert all(row[field]["value"] is None for row in snapshot["measurements"]
                        for field in ("boardings", "alightings", "load_after"))
     saved = {}
+    comparisons = []
     for scenario, kind in SCENARIOS.items():
         runs = []
         for policy in POLICIES:
@@ -144,8 +145,9 @@ def smoke(base):
             run_id: saved["/runs/" + run_id][1] for run_id in ids
         }
         assert headers["content-disposition"] == f'attachment; filename="comparison-{comparison["id"]}.json"'
+        comparisons.append((ids, comparison))
         print(f"{scenario}: {kind} applied, 3 persisted runs compared", flush=True)
-    return saved
+    return saved, comparisons
 
 
 @contextmanager
@@ -198,13 +200,17 @@ def main():
         ):
             subprocess.run([sys.executable, "-m", *command], env=env, check=True)
         with local_api(env) as base:
-            saved = smoke(base)
+            saved, comparisons = smoke(base)
         with local_api(env) as base:
             for path, (snapshot, metrics, journal) in saved.items():
                 assert request(base, path + "/snapshot")[0] == snapshot
                 assert request(base, path + "/metrics")[0] == metrics
                 assert request(base, f"{path}/events?after={snapshot['sequence'] - 3}")[0] == journal
-        print("Snapshots, journal and metrics match after API restart")
+            for ids, original in comparisons:
+                restored, _ = request(base, "/comparisons", {"run_ids": ids}, status=201)
+                for key in ("scenario_id", "seed", "manifest_hash", "comparable", "runs"):
+                    assert restored[key] == original[key]
+        print("Snapshots, journal, metrics and comparison match after API restart")
 
 
 if __name__ == "__main__":
