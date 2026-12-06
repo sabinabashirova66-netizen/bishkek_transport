@@ -1,45 +1,72 @@
-"""Run lifecycle and serialization of operations within the A2 API process."""
+"""Persistent simulation runs and the transactional dispatcher."""
 
+from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from hashlib import sha256
+import json
+import logging
 from threading import Lock
+from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from apps.api.catalog import operating_limits, read_network
 from apps.api.dispatch import Dispatch
 from apps.api.estimator import Estimator, timestamp
-from apps.api.models import ScenarioRecord
+from apps.api.models import (
+    ComparisonRecord, ComparisonRunRecord, RunEventRecord, RunMetricsRecord, RunRecord, ScenarioRecord,
+)
 from apps.api.observations import Observations
+from apps.api.route_geometry import RouteGeometry
 from apps.api.scenario_config import ScenarioConfig
 from apps.api.recommender import Fleet, OperatingLimits, recommend
 from apps.api.schemas import (
-    ControlRequest, Decision, DecisionCreate, EventPage, RecommendationList, Run, RunCreate, RunStatus, Snapshot,
+    Comparison, ComparisonCreate, ControlRequest, Decision, DecisionCreate, EventPage, Policy,
+    RecommendationList, Run, RunCreate, RunEvent, RunMetrics, RunStatus, Snapshot,
 )
 from apps.api.simulation import DURATION, Simulation
 
-MODEL_VERSION = "a4-v1"
+logger = logging.getLogger(__name__)
+MODEL_VERSION = "a5-v1"
+TERMINAL = {RunStatus.completed, RunStatus.failed}
+TRANSITIONS = {
+    (RunStatus.created, "run"): RunStatus.running,
+    (RunStatus.running, "run"): RunStatus.running,
+    (RunStatus.running, "pause"): RunStatus.paused,
+    (RunStatus.paused, "resume"): RunStatus.running,
+}
 
 
 class _LiveRun:
-    def __init__(
-        self, body: RunCreate, config: ScenarioConfig,
-        stops: tuple[tuple[str, float, float], ...], direction_id: str, limits: OperatingLimits,
-    ) -> None:
-        run_id = str(uuid4())
-        estimator = Estimator(direction_id, tuple(stop[0] for stop in stops))
-        self.observations = Observations(run_id, estimator)
-        self.simulation = Simulation(config, stops, body.seed, self.observations)
+    def __init__(self, record: RunRecord) -> None:
+        params = record.parameters
+        config = ScenarioConfig.model_validate(params["config"])
+        stops = tuple(tuple(stop) for stop in params["stops"])
+        stop_ids = tuple(stop[0] for stop in stops)
+        self.observations = Observations(record.id, Estimator(params["direction_id"], stop_ids))
+        geometry = params["geometry"]
+        trajectory = RouteGeometry(
+            [tuple(point) for point in geometry["coordinates"]], [(stop[1], stop[2]) for stop in stops],
+        ) if geometry is not None else None
+        self.simulation = Simulation(config, stops, record.seed, self.observations, trajectory)
         self.capacity = config.capacity
-        self.limits = limits
-        self.dispatch = Dispatch(run_id, self.observations)
+        self.limits = OperatingLimits(
+            stop_ids, config.capacity, config.cycle_minutes, config.planning_load_ratio,
+            frozenset(params["hold_stops"]), tuple(tuple(turn) for turn in params["turnbacks"]),
+        )
+        self.dispatch = Dispatch(record.id, self.observations)
         self.record = Run(
-            id=run_id, scenario_id=body.scenario_id, policy=body.policy, seed=body.seed,
-            status=RunStatus.created, created_at=datetime.now(UTC), simulation_time=timestamp(0),
-            model_version=MODEL_VERSION, config_version=config.version,
-            manifest_hash=self.simulation.manifest_hash, overrides=body.overrides,
+            id=record.id, scenario_id=record.scenario_id, policy=Policy(record.policy), seed=record.seed,
+            status=RunStatus.created, created_at=record.created_at, simulation_time=timestamp(0),
+            model_version=record.model_version, config_version=record.config_version,
+            manifest_hash=sha256(f'{self.simulation.manifest_hash}:{params["input_hash"]}'.encode()).hexdigest(),
+            overrides=params["overrides"],
         )
         self.transition(RunStatus.created)
 
@@ -50,7 +77,7 @@ class _LiveRun:
     def recommendations(self) -> RecommendationList:
         second = self.simulation.second
         options = []
-        if self.record.status in (RunStatus.created, RunStatus.running, RunStatus.paused):
+        if self.record.status not in TERMINAL:
             estimator = self.observations.estimator
             fleet = Fleet(
                 self.simulation.deployed_count(), self.simulation.ready_reserves(),
@@ -74,16 +101,91 @@ class _LiveRun:
             data_quality=estimator.quality(vehicles, now),
         )
 
+    def advance(self, seconds: int) -> None:
+        if self.record.status == RunStatus.created:
+            self.transition(RunStatus.running)
+        if self.record.status != RunStatus.running:
+            raise HTTPException(409, "Шаг доступен для запущенного прогона")
+        self.simulation.advance(seconds)
+        self.record.simulation_time = timestamp(self.simulation.second)
+        if self.simulation.second == DURATION:
+            self.simulation.finish_commands()
+            self.transition(RunStatus.completed)
+        self.recommendations()
+
+    def control(self, body: ControlRequest) -> None:
+        status = TRANSITIONS.get((self.record.status, body.action))
+        if status is None:
+            raise HTTPException(409, "Действие недоступно в текущем состоянии прогона")
+        if body.speed is not None:
+            self.record.speed = body.speed
+        if status != self.record.status:
+            self.transition(status)
+
+    def decide(self, key: str, body: DecisionCreate) -> Decision:
+        self.recommendations()
+        return self.dispatch.decide(self.simulation.second, key, body, self.simulation.schedule_command)
+
+    @classmethod
+    def restore(cls, record: RunRecord) -> "_LiveRun":
+        run = cls(record)
+        for operation in record.parameters["operations"]:
+            run.replay(operation)
+        return run
+
+    def replay(self, operation: dict[str, Any]) -> None:
+        action = operation["action"]
+        if action == "advance":
+            self.advance(operation["seconds"])
+        elif action == "control":
+            self.control(ControlRequest.model_validate(operation["body"]))
+        elif action == "recommendations":
+            self.recommendations()
+        elif action == "decide":
+            self.decide(operation["key"], DecisionCreate.model_validate(operation["body"]))
+        elif action == "fail":
+            self.simulation.finish_commands()
+            self.transition(RunStatus.failed)
+            self.recommendations()
+        else:
+            raise ValueError("Неизвестная команда в истории прогона")
+
+
+def require_run(session: Session, run_id: str) -> RunRecord:
+    record = session.get(RunRecord, run_id)
+    if record is None:
+        raise HTTPException(404, "Прогон не найден")
+    return record
+
+
+def persist(session: Session, record: RunRecord, run: _LiveRun, after: int) -> None:
+    record.status = run.record.status.value
+    record.simulation_time = run.record.simulation_time
+    record.manifest_hash = run.record.manifest_hash
+    record.speed = run.record.speed
+    session.add_all(RunEventRecord(**item.model_dump()) for item in run.observations.since(after))
+    run.dispatch.persist(session, run.observations.since(after))
+
 
 class RunService:
     def __init__(self) -> None:
-        self._runs: dict[str, _LiveRun] = {}
-        self._lock = Lock()
+        self._cache: OrderedDict[str, tuple[int, _LiveRun]] = OrderedDict()
+        # Cache access is serialized separately from the database's per-run write lock.
+        self._cache_lock = Lock()
+
+    def _remember(self, run: _LiveRun, revision: int) -> None:
+        with self._cache_lock:
+            self._cache[run.record.id] = (revision, run)
+            self._cache.move_to_end(run.record.id)
+            if len(self._cache) > 8:
+                self._cache.popitem(last=False)
 
     def create(self, body: RunCreate, session: Session) -> Run:
         scenario = session.get(ScenarioRecord, body.scenario_id)
         if scenario is None:
             raise HTTPException(404, "Сценарий не найден")
+        if not -(2**63) <= body.seed < 2**63:
+            raise HTTPException(422, "Seed должен быть целым 64-битным числом")
         allowed = set(ScenarioConfig.model_fields) - {"status", "version", "route_id"}
         if body.overrides.keys() - allowed:
             raise HTTPException(422, "Неизвестный или неизменяемый параметр сценария")
@@ -102,79 +204,151 @@ class RunService:
         if route is None or len(route.stop_sequence) < 2:
             raise HTTPException(409, "Для сценария не загружены остановки направления")
         positions = {stop.id: stop.position for stop in network.stops}
-        stops = tuple(
-            (stop.stop_id, positions[stop.stop_id].longitude, positions[stop.stop_id].latitude)
-            for stop in route.stop_sequence
+        limits = operating_limits(session, route, config)
+        inputs = {
+            "config": config.model_dump(), "direction_id": route.direction_id,
+            "geometry": route.geometry, "hold_stops": sorted(limits.hold_stops),
+            "turnbacks": limits.turnbacks,
+            "stops": [(link.stop_id, positions[link.stop_id].longitude, positions[link.stop_id].latitude)
+                      for link in route.stop_sequence],
+        }
+        digest = sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        record = RunRecord(
+            id=str(uuid4()), scenario_id=body.scenario_id, policy=body.policy.value, seed=body.seed,
+            status=RunStatus.created.value, created_at=datetime.now(UTC),
+            model_version=MODEL_VERSION, config_version=f"{config.version[:40]}-{digest[:24]}",
+            parameters={**inputs, "overrides": body.overrides, "operations": [], "input_hash": digest}, speed=1,
         )
-        run = _LiveRun(body, config, stops, route.direction_id, operating_limits(session, route, config))
-        with self._lock:
-            self._runs[run.record.id] = run
-            return run.record.model_copy()
+        try:
+            run = _LiveRun(record)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(409, "Геометрия направления не согласована с остановками") from exc
+        session.add(record)
+        session.flush()
+        persist(session, record, run, 0)
+        session.commit()
+        self._remember(run, 0)
+        return run.record.model_copy()
 
-    def _find(self, run_id: str) -> _LiveRun:
-        run = self._runs.get(run_id)
-        if run is None:
-            raise HTTPException(404, "Прогон не найден")
-        return run
+    @contextmanager
+    def _locked_run(self, session: Session, run_id: str) -> Iterator[tuple[RunRecord, _LiveRun]]:
+        # PostgreSQL takes a row lock. SQLite takes its writer lock before reading
+        # parameters, avoiding stale read-to-write upgrades in concurrent workers.
+        session.execute(update(RunRecord).where(RunRecord.id == run_id).values(speed=RunRecord.speed))
+        record = require_run(session, run_id)
+        if record.model_version != MODEL_VERSION:
+            raise HTTPException(409, "Версия модели прогона недоступна")
+        operations = record.parameters["operations"]
+        with self._cache_lock:
+            cached = self._cache.pop(run_id, None)
+        if cached is not None and cached[0] == len(operations):
+            run = cached[1]
+        else:
+            run = _LiveRun.restore(record)
+        yield record, run
+        revision = len(record.parameters["operations"])
+        session.commit()
+        self._remember(run, revision)
 
-    def advance(self, run_id: str, seconds: int) -> Snapshot:
-        with self._lock:
-            run = self._find(run_id)
-            if run.record.status == RunStatus.created:
-                run.transition(RunStatus.running)
-            if run.record.status != RunStatus.running:
-                raise HTTPException(409, "Шаг доступен для запущенного прогона")
+    @staticmethod
+    def _save(
+        session: Session, record: RunRecord, run: _LiveRun, after: int, operation: dict[str, Any],
+    ) -> None:
+        record.parameters = {**record.parameters, "operations": [*record.parameters["operations"], operation]}
+        persist(session, record, run, after)
+
+    def advance(self, run_id: str, seconds: int, session: Session) -> Snapshot:
+        with self._locked_run(session, run_id) as (record, run):
+            after = run.observations.sequence
             try:
-                run.simulation.advance(seconds)
-            except Exception:
-                run.simulation.finish_commands()
-                run.transition(RunStatus.failed)
-                run.recommendations()
+                run.advance(seconds)
+            except HTTPException:
                 raise
-            run.record.simulation_time = timestamp(run.simulation.second)
-            if run.simulation.second == DURATION:
-                run.simulation.finish_commands()
-                run.transition(RunStatus.completed)
-            run.recommendations()
+            except Exception:
+                logger.exception("Ошибка симуляции прогона %s", run_id)
+                restored = _LiveRun.restore(record)
+                restored.replay({"action": "fail"})
+                self._save(session, record, restored, after, {"action": "fail"})
+                session.commit()
+                raise HTTPException(500, "Ошибка симуляции. Прогон завершился с ошибкой")
+            self._save(session, record, run, after, {"action": "advance", "seconds": seconds})
+            if run.record.status == RunStatus.completed:
+                metrics = run.simulation.metrics(run_id, datetime.now(UTC), run.dispatch.rejection_count())
+                session.add(RunMetricsRecord(**metrics.model_dump()))
             return run.snapshot()
 
-    def control(self, run_id: str, body: ControlRequest) -> Run:
-        transitions = {
-            (RunStatus.created, "run"): RunStatus.running,
-            (RunStatus.running, "run"): RunStatus.running,
-            (RunStatus.running, "pause"): RunStatus.paused,
-            (RunStatus.paused, "resume"): RunStatus.running,
-        }
-        with self._lock:
-            run = self._find(run_id)
-            status = transitions.get((run.record.status, body.action))
-            if status is None:
-                raise HTTPException(409, "Действие недоступно в текущем состоянии прогона")
-            if body.speed is not None:
-                run.record.speed = body.speed
-            if status != run.record.status:
-                run.transition(status)
+    def control(self, run_id: str, body: ControlRequest, session: Session) -> Run:
+        with self._locked_run(session, run_id) as (record, run):
+            after = run.observations.sequence
+            previous_speed = run.record.speed
+            run.control(body)
+            if run.observations.sequence != after or run.record.speed != previous_speed:
+                self._save(session, record, run, after, {"action": "control", "body": body.model_dump()})
             return run.record.model_copy()
 
-    def snapshot(self, run_id: str) -> Snapshot:
-        with self._lock:
-            return self._find(run_id).snapshot()
+    def snapshot(self, run_id: str, session: Session) -> Snapshot:
+        with self._locked_run(session, run_id) as (_, run):
+            return run.snapshot()
 
-    def recommendations(self, run_id: str) -> RecommendationList:
-        with self._lock:
-            return self._find(run_id).recommendations()
+    def recommendations(self, run_id: str, session: Session) -> RecommendationList:
+        with self._locked_run(session, run_id) as (record, run):
+            after = run.observations.sequence
+            result = run.recommendations()
+            if run.observations.sequence != after:
+                self._save(session, record, run, after, {"action": "recommendations"})
+            return result
 
-    def decide(self, run_id: str, key: str, body: DecisionCreate) -> Decision:
-        with self._lock:
-            run = self._find(run_id)
-            if not key.strip():
-                raise HTTPException(422, "Требуется непустой ключ идемпотентности.")
+    def decide(self, run_id: str, key: str, body: DecisionCreate, session: Session) -> Decision:
+        if not key.strip() or len(key) > 200 or len(body.actor) > 200:
+            raise HTTPException(422, "Проверьте ключ идемпотентности и имя диспетчера: максимум 200 символов")
+        with self._locked_run(session, run_id) as (record, run):
             replay = run.dispatch.replay(key, body)
             if replay is not None:
                 return replay
-            run.recommendations()
-            return run.dispatch.decide(run.simulation.second, key, body, run.simulation.schedule_command)
+            after = run.observations.sequence
+            result = run.decide(key, body)
+            self._save(session, record, run, after, {"action": "decide", "key": key, "body": body.model_dump()})
+            return result
 
-    def events(self, run_id: str, after: int, limit: int) -> EventPage:
-        with self._lock:
-            return self._find(run_id).observations.page(after, limit)
+    def events(self, run_id: str, after: int, limit: int, session: Session) -> EventPage:
+        require_run(session, run_id)
+        rows = session.scalars(select(RunEventRecord).where(
+            RunEventRecord.run_id == run_id, RunEventRecord.sequence > after,
+        ).order_by(RunEventRecord.sequence).limit(limit + 1)).all()
+        items = [RunEvent.model_validate(row, from_attributes=True) for row in rows[:limit]]
+        return EventPage(items=items, next_after=items[-1].sequence if len(rows) > limit else None)
+
+    def metrics(self, run_id: str, session: Session) -> RunMetrics:
+        record = require_run(session, run_id)
+        row = session.get(RunMetricsRecord, run_id)
+        if record.status != RunStatus.completed.value or row is None:
+            raise HTTPException(409, "Метрики доступны после завершения прогона")
+        return RunMetrics.model_validate(row, from_attributes=True)
+
+    def comparison(self, body: ComparisonCreate, session: Session) -> Comparison:
+        if len(body.run_ids) != len(Policy) or len(set(body.run_ids)) != len(Policy):
+            raise HTTPException(422, "Для сравнения нужны три разных прогона")
+        runs = [require_run(session, run_id) for run_id in body.run_ids]
+        results = [self.metrics(run.id, session) for run in runs]
+        first = runs[0]
+        manifest = first.manifest_hash
+        if not manifest or any(
+            (run.scenario_id, run.seed, run.manifest_hash, run.model_version)
+            != (first.scenario_id, first.seed, manifest, first.model_version) for run in runs
+        ):
+            raise HTTPException(409, "Для сравнения должны совпадать сценарий, seed, manifest_hash и версия модели")
+        if {run.policy for run in runs} != {policy.value for policy in Policy}:
+            raise HTTPException(409, "Нужен один прогон каждой политики: FIXED, HEADWAY и CAPACITY_AWARE")
+        row = ComparisonRecord(
+            id=str(uuid4()), scenario_id=first.scenario_id, seed=first.seed,
+            manifest_hash=manifest, created_at=datetime.now(UTC),
+        )
+        session.add(row)
+        session.flush()
+        session.add_all(ComparisonRunRecord(comparison_id=row.id, run_id=run.id) for run in runs)
+        result = Comparison(
+            id=row.id, scenario_id=row.scenario_id, seed=row.seed, manifest_hash=manifest,
+            comparable=True, runs=results,
+        )
+        session.commit()
+        return result

@@ -9,14 +9,11 @@ from apps.api.schemas import Recommendation, Snapshot
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_health_and_pending_contract() -> None:
+def test_health_contract() -> None:
     client = TestClient(app)
     response = client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "database": "ok"}
-    pending = client.get("/api/v1/runs/run-demo/metrics")
-    assert pending.status_code == 501
-    assert pending.json()["code"] == "501"
 
 
 def test_examples_and_no_hidden_queue() -> None:

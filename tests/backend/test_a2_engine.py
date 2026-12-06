@@ -1,4 +1,9 @@
+from datetime import UTC, datetime
 from pathlib import Path
+
+import pytest
+
+from apps.api import simulation
 
 from apps.api.observations import Observations
 from apps.api.scenario_config import ScenarioConfig
@@ -65,3 +70,27 @@ def test_reserve_changes_service_and_preserves_external_events() -> None:
     assert baseline.manifest_hash == extra.manifest_hash
     different_seed = Simulation(config, STOPS, 24, Observations("other seed"))
     assert different_seed.manifest_hash != baseline.manifest_hash
+
+
+def test_final_waits_count_each_passenger_and_only_first_capacity_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = ScenarioConfig.model_validate_json(Path("apps/api/scenario.json").read_bytes())
+    config = config.model_copy(update={"capacity": 1, "active_vehicles": 1, "reserve_vehicles": 0, "cycle_minutes": 1})
+    monkeypatch.setattr(simulation, "DURATION", DURATION - 1)
+    arrivals = (0, 0, 0, DURATION - 2)
+    manifest = simulation._Manifest(
+        tuple(simulation._SimPassenger(second, 0, 1, index) for index, second in enumerate(arrivals)),
+        ((0,),) * (DURATION // simulation.TRAFFIC_WINDOW), "fixture",
+    )
+    monkeypatch.setattr(simulation, "_manifest", lambda *_: manifest)
+    engine = Simulation(config, (STOPS[0], STOPS[2]), 0, Observations("test"))
+    completed_at = datetime.now(UTC)
+    with pytest.raises(ValueError):
+        engine.metrics("test", completed_at, 0)
+    engine.advance(DURATION)
+    metrics = engine.metrics("test", completed_at, 0)
+    assert metrics.passenger_wait_minutes == pytest.approx(181 / 60)
+    assert metrics.mean_wait_minutes == pytest.approx(181 / 240)
+    assert metrics.p90_wait_minutes == 2
+    assert metrics.missed_first_boarding_ratio == pytest.approx(2 / 3)
+    assert metrics.overloaded_trip_count == 2
+    assert metrics.mean_headway_minutes == metrics.p95_headway_minutes == 1

@@ -1,25 +1,34 @@
+import asyncio
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+import json
+import os
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from starlette.types import Message
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
+import yaml
 
 from apps.api import main, runs, seed
 from apps.api.database import create_database_engine
 from apps.api.estimator import Estimator, GpsReading, StopReading
+from apps.api.models import ComparisonRunRecord, DecisionRecord, RunMetricsRecord, ScenarioRecord
+from apps.api.network_import import Corridor, import_corridor
 from apps.api.runs import RunService
-from apps.api.schemas import EventPage, Policy, Run, Snapshot
+from apps.api.schemas import Comparison, EventPage, Policy, Run, RunEvent, RunMetrics, Snapshot
 
 RUNS = "/api/v1/runs"
 
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    url = f"sqlite:///{(tmp_path / 'a2.db').as_posix()}"
+    url = os.getenv("AKZHAR_TEST_DATABASE_URL") or f"sqlite:///{(tmp_path / 'a2.db').as_posix()}"
     monkeypatch.setenv("DATABASE_URL", url)
     engine = create_database_engine(url)
     sessions = sessionmaker(bind=engine)
@@ -35,9 +44,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         engine.dispose()
 
 
-def create(client: TestClient, policy: Policy) -> Run:
+def create(client: TestClient, policy: Policy, scenario_id: str = seed.SCENARIO_ID) -> Run:
     response = client.post(RUNS, json={
-        "scenario_id": seed.SCENARIO_ID, "policy": policy.value, "seed": 23,
+        "scenario_id": scenario_id, "policy": policy.value, "seed": 23,
         "overrides": {"capacity": 5},
     })
     assert response.status_code == 201, response.text
@@ -158,7 +167,9 @@ def test_snapshot_estimator_receives_only_observations(
     assert any(measurement.boardings.censored for measurement in snapshot.measurements)
     assert any(alert.kind == "CAPACITY_RISK" for alert in snapshot.alerts)
 
-def test_dispatch_decisions_are_idempotent_and_reserve_is_claimed_once(client: TestClient) -> None:
+def test_dispatch_decisions_are_idempotent_and_reserve_is_claimed_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     path = f"{RUNS}/{create(client, Policy.FIXED).id}"
     first = client.get(f"{path}/recommendations").json()["items"]
     no_action = next(item for item in first if item["kind"] == "NO_ACTION")
@@ -191,6 +202,8 @@ def test_dispatch_decisions_are_idempotent_and_reserve_is_claimed_once(client: T
     remaining = client.get(f"{path}/recommendations").json()["items"]
     assert any(item["kind"] == "DISPATCH_RESERVE" and item["status"] == "unavailable" for item in remaining)
 
+    monkeypatch.setattr(main, "run_service", RunService())
+    assert submit(winner).json() == accepted
     next_step = client.post(f"{path}/advance", json={"simulation_seconds": 1}).json()
     assert next_step["measurements"][:len(before["measurements"])] == before["measurements"]
     assert submit(winner).json() == accepted
@@ -199,3 +212,177 @@ def test_dispatch_decisions_are_idempotent_and_reserve_is_claimed_once(client: T
     assert len(executions) == 1
     assert executions[0]["payload"]["execution_status"] == "applied"
     assert executions[0]["occurred_at"] == next_step["simulation_time"]
+
+
+    with main.SessionLocal() as session:
+        rows = session.scalars(select(DecisionRecord).where(DecisionRecord.run_id == before["run_id"])).all()
+        assert sorted(row.execution_status for row in rows) == ["applied", "not_applicable"]
+
+
+def test_persisted_contract_for_consecutive_runs_and_sse(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spec = yaml.safe_load(Path("contracts/openapi.yaml").read_text(encoding="utf8"))
+    assert spec["paths"]["/api/v1/runs/{run_id}/stream"]["get"]["responses"]["200"]["content"] == {
+        "text/event-stream": {"schema": {"type": "string"}},
+    }
+    completed = []
+    for policy in (Policy.FIXED, Policy.HEADWAY, Policy.CAPACITY_AWARE):
+        run = create(client, policy)
+        assert run.config_version.startswith("a1-v1-")
+        path = f"{RUNS}/{run.id}"
+        start = client.post(f"{path}/control", json={"action": "run"})
+        assert Run.model_validate(start.json()).status == "running"
+        assert client.get(f"{path}/metrics").status_code == 409
+        with main.SessionLocal() as session:
+            assert session.get(RunMetricsRecord, run.id) is None
+        first = client.post(f"{path}/advance", json={"simulation_seconds": 3600})
+        assert first.status_code == 200, first.text
+        snapshot = Snapshot.model_validate(first.json())
+        monkeypatch.setattr(main, "run_service", RunService())
+        assert Snapshot.model_validate(client.get(f"{path}/snapshot").json()) == snapshot
+
+        last = client.post(f"{path}/advance", json={"simulation_seconds": 3600})
+        assert Snapshot.model_validate(last.json()).status == "completed"
+        assert client.get(f"{path}/stream", headers={"Last-Event-ID": "-1"}).status_code == 422
+        whole = client.get(f"{path}/stream")
+        assert whole.headers["content-type"].startswith("text/event-stream")
+        frames = whole.text.strip().split("\n\n")
+        for sequence, frame in enumerate(frames, start=1):
+            event_id, kind, data = frame.splitlines()
+            assert event_id == f"id: {sequence}"
+            assert kind == "event: run_event"
+            event = RunEvent.model_validate(json.loads(data.removeprefix("data: ")))
+            assert (event.run_id, event.sequence) == (run.id, sequence)
+        resumed = client.get(f"{path}/stream", headers={"Last-Event-ID": str(snapshot.sequence)})
+        assert resumed.text.strip().split("\n\n") == frames[snapshot.sequence:]
+        assert len(frames) == last.json()["sequence"]
+
+        result = client.get(f"{path}/metrics")
+        assert result.headers["content-disposition"].endswith(f'{run.id}.json"')
+        result_model = RunMetrics.model_validate(result.json())
+        assert result_model.passenger_wait_minutes > 0
+        assert result_model.missed_first_boarding_ratio > 0
+        assert result_model.bus_hours > 0
+        with main.SessionLocal() as session:
+            row = session.get(RunMetricsRecord, run.id)
+            assert result_model == RunMetrics.model_validate(row, from_attributes=True)
+        completed.append(run.id)
+
+    url = "/api/v1/comparisons"
+    assert client.post(url, json={"run_ids": completed[:2]}).status_code == 422
+    unfinished = create(client, Policy.CAPACITY_AWARE)
+    assert client.post(url, json={"run_ids": [*completed[:2], unfinished.id]}).status_code == 409
+    other = client.post(RUNS, json={
+        "scenario_id": seed.SCENARIO_ID, "policy": "CAPACITY_AWARE", "seed": 24, "overrides": {"capacity": 5},
+    }).json()
+    for _ in range(2):
+        assert client.post(f'{RUNS}/{other["id"]}/advance', json={"simulation_seconds": 3600}).status_code == 200
+    assert client.post(url, json={"run_ids": [*completed[:2], other["id"]]}).status_code == 409
+    response = client.post(url, json={"run_ids": completed})
+    assert response.status_code == 201, response.text
+    comparison = Comparison.model_validate(response.json())
+    assert comparison.comparable and [item.run_id for item in comparison.runs] == completed
+    with main.SessionLocal() as session:
+        count = session.scalar(select(func.count()).select_from(ComparisonRunRecord).where(
+            ComparisonRunRecord.comparison_id == comparison.id,
+        ))
+        assert count == 3
+
+
+def test_sse_reconnect_after_live_disconnect(client: TestClient) -> None:
+    path = f"{RUNS}/{create(client, Policy.FIXED).id}"
+
+    async def first_frame(last_id: int | None = None) -> RunEvent:
+        incoming: asyncio.Queue[Message] = asyncio.Queue()
+        incoming.put_nowait({"type": "http.request"})
+        frames = []
+
+        async def send(message: Message) -> None:
+            if message["type"] == "http.response.body" and message.get("body"):
+                frames.append(message["body"].decode())
+                incoming.put_nowait({"type": "http.disconnect"})
+
+        headers = [] if last_id is None else [(b"last-event-id", str(last_id).encode())]
+        await asyncio.wait_for(main.app({
+            "type": "http", "method": "GET", "scheme": "http", "path": f"{path}/stream",
+            "query_string": b"", "headers": headers, "server": ("testserver", 80),
+        }, incoming.get, send), timeout=5)
+        return RunEvent.model_validate_json(frames[0].splitlines()[2].removeprefix("data: "))
+
+    first = asyncio.run(first_frame())
+    assert first.sequence == 1
+    assert client.post(f"{path}/control", json={"action": "run"}).status_code == 200
+    resumed = asyncio.run(first_frame(first.sequence))
+    assert resumed.sequence == 2
+    assert resumed.payload == {"status": "running"}
+
+
+def test_failed_step_is_persisted_without_metrics(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = create(client, Policy.FIXED)
+    path = f"{RUNS}/{run.id}"
+
+    def fail(*_args: object) -> None:
+        raise RuntimeError("simulator failure")
+
+    monkeypatch.setattr(runs.Simulation, "advance", fail)
+    failed = client.post(f"{path}/advance", json={"simulation_seconds": 1})
+    assert failed.status_code == 500
+    monkeypatch.setattr(main, "run_service", RunService())
+    snapshot = Snapshot.model_validate(client.get(f"{path}/snapshot").json())
+    assert snapshot.status == "failed"
+    assert snapshot.simulation_time == run.simulation_time
+    assert client.get(f"{path}/metrics").status_code == 409
+    with main.SessionLocal() as session:
+        assert session.get(RunMetricsRecord, run.id) is None
+
+
+def test_geojson_import_preserves_ids_and_existing_run(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario_id = "test-geojson-scenario"
+    with main.SessionLocal.begin() as session:
+        original = session.get(ScenarioRecord, seed.SCENARIO_ID)
+        assert original is not None
+        session.merge(ScenarioRecord(
+            id=scenario_id, title=original.title, description=original.description,
+            route_id=original.route_id, config=original.config,
+        ))
+    previous = create(client, Policy.FIXED, scenario_id)
+    line = [[74.6, 42.8], [74.63, 42.84], [74.65, 42.8]]
+    corridor = {
+        "type": "FeatureCollection", "attribution": "Тестовые данные",
+        "features": [
+            {"type": "Feature", "id": "test-import-a", "geometry": {"type": "Point", "coordinates": line[0]},
+             "properties": {"name": "Начало"}},
+            {"type": "Feature", "id": "test-import-b", "geometry": {"type": "Point", "coordinates": line[-1]},
+             "properties": {"name": "Конец"}},
+            {"type": "Feature", "id": "test-import-route", "geometry": {"type": "LineString", "coordinates": line},
+             "properties": {"name": "Тест", "direction_id": "test-import-direction",
+                            "stop_ids": ["test-import-a", "test-import-b"]}},
+        ],
+    }
+    parsed = Corridor.model_validate(corridor)
+    for _ in range(2):
+        with main.SessionLocal.begin() as session:
+            import_corridor(session, parsed, scenario_id)
+    network = client.get("/api/v1/network").json()
+    route = next(item for item in network["routes"] if item["id"] == "test-import-route")
+    assert route["geometry"]["coordinates"] == line
+    assert [item["stop_id"] for item in route["stop_sequence"]] == ["test-import-a", "test-import-b"]
+    assert route["provenance"] == "verified"
+    imported = create(client, Policy.FIXED, scenario_id)
+    assert imported.manifest_hash != previous.manifest_hash
+    assert imported.config_version != previous.config_version
+    monkeypatch.setattr(main, "run_service", RunService())
+    for run, stop_id in [(previous, "stop-intermediate-provisional"), (imported, "test-import-b")]:
+        response = client.post(f"{RUNS}/{run.id}/advance", json={"simulation_seconds": 60})
+        assert response.status_code == 200, response.text
+        bus = response.json()["vehicles"][0]
+        assert bus["next_stop_id"] == stop_id
+        if run == imported:
+            assert bus["position"]["latitude"] > line[0][1]
+    corridor["features"][0]["geometry"]["coordinates"] = [181, 20]
+    with pytest.raises(ValidationError):
+        Corridor.model_validate(corridor)
+    parsed.features[-1].properties.stop_ids.reverse()
+    with pytest.raises(ValueError, match="Порядок остановок"), main.SessionLocal.begin() as session:
+        import_corridor(session, parsed)

@@ -25,6 +25,9 @@ class Observations:
             kind=kind, payload=payload,
         ))
 
+    def since(self, after: int) -> list[RunEvent]:
+        return self._events[after:]
+
     def page(self, after: int, limit: int) -> EventPage:
         items = self._events[after:after + limit]
         return EventPage(items=items, next_after=items[-1].sequence if after + limit < self.sequence else None)
