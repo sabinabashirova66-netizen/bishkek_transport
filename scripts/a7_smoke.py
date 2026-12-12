@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from contextlib import contextmanager
 from http.client import HTTPConnection
 import json
+from multiprocessing import get_context
 import os
 import re
 from pathlib import Path
@@ -150,20 +151,26 @@ def smoke(base):
     return saved, comparisons
 
 
+def serve(database_url, port):
+    os.environ["DATABASE_URL"] = database_url
+    import uvicorn
+
+    uvicorn.run("apps.api.main:app", host="127.0.0.1", port=port, log_level="warning")
+
+
 @contextmanager
 def local_api(env):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    with subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "apps.api.main:app", "--host", "127.0.0.1",
-         "--port", str(port), "--log-level", "warning"],
-        env=env,
-    ) as server:
+    # Track the interpreter itself, including under the Windows venv launcher.
+    server = get_context("spawn").Process(target=serve, args=(env["DATABASE_URL"], port))
+    server.start()
+    try:
         try:
             for _ in range(100):
-                if server.poll() is not None:
+                if not server.is_alive():
                     raise RuntimeError("API server exited during startup")
                 try:
                     request(base, "/health")
@@ -174,16 +181,24 @@ def local_api(env):
                 raise RuntimeError("API did not start within ten seconds")
             yield base
         finally:
-            if server.poll() is None:
+            if server.is_alive():
                 server.terminate()
-                server.wait(timeout=10)
+            server.join(timeout=10)
+            if server.is_alive():
+                server.kill()
+                server.join()
+    finally:
+        server.close()
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", action="store_true", help="Run Playwright on the local build")
     parser.add_argument("--base-url", help="Use an already migrated local Compose API")
     args = parser.parse_args()
     if args.base_url:
+        if args.browser:
+            parser.error("--browser requires the temporary local database")
         parsed = urlsplit(args.base_url)
         if parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1"} or parsed.path not in {"", "/"}:
             parser.error("--base-url must be an HTTP loopback origin")
@@ -211,6 +226,11 @@ def main():
                 for key in ("scenario_id", "seed", "manifest_hash", "comparable", "runs"):
                     assert restored[key] == original[key]
         print("Snapshots, journal, metrics and comparison match after API restart")
+        if args.browser:
+            with local_api(env) as base:
+                for scenario in SCENARIOS:
+                    subprocess.run(["node", "tests/frontend/b5-run.e2e.mjs"], check=True,
+                                   env={**env, "B5_API_URL": base, "B5_SCENARIO_ID": scenario})
 
 
 if __name__ == "__main__":

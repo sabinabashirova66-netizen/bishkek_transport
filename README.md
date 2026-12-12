@@ -2,6 +2,21 @@
 
 Прототип по [ТЗ](TZ_AkZhar_TOPIS_Prototype_Codex.md). FastAPI реализует каталог сценариев, симуляцию, решения диспетчера и сравнение прогонов по [OpenAPI](contracts/openapi.yaml). Русский интерфейс React использует локальную векторную карту MapLibre. В рабочей сборке симуляция и карта используют один учебный коридор OpenStreetMap.
 
+## Проверка интеграции A7
+
+Для проверки из ветки `a/a7` запустите Docker Compose по инструкции ниже. Запрос `GET http://localhost:8000/api/v1/scenarios` возвращает каталог сценариев. Для воспроизведения используйте seed 42.
+
+| Сценарий | ID |
+| --- | --- |
+| Сбой интервала | `a7-headway` |
+| Перегруз | `a7-overload` |
+| Перегруз без резерва | `a7-overload-no-reserve` |
+| Отказ датчиков | `a7-sensor-failure` |
+
+Для двух последних вариантов достаточно выбрать соответствующий ID. После сборки интерфейса и установки Playwright и Chromium можно выполнить `python -m scripts.a7_smoke --browser` в окружении backend. Команда поднимает временный API на SQLite и проверяет оба основных сценария.
+
+Результаты приведены в [A7](docs/A7_REPORT.md) и [B7](docs/B7_REPORT.md).
+
 ## Версии
 
 Python 3.12, Node 20, PostgreSQL 16, Docker Compose v2+. Точные версии Python-зависимостей закреплены в `apps/api/requirements*.txt`, npm — в `apps/web/package-lock.json`.
