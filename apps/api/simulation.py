@@ -136,7 +136,37 @@ class Simulation:
                      and bus.departure <= self.second < bus.arrival)
 
     def ready_reserves(self) -> tuple[str, ...]:
-        return tuple(bus.id for bus in self._buses if bus.reserve)
+        return tuple(bus.id for bus in self._buses if bus.reserve and self.reserve_block(bus.id) is None)
+
+    def reserve_block(self, vehicle_id: str) -> str | None:
+        rules = self._config.reserve_constraints
+        if rules is None:
+            return None
+        vehicle = rules.vehicles.get(vehicle_id)
+        if vehicle is None:
+            return "Нет параметров резервной машины"
+        if rules.max_vehicle_length_m is not None and (
+            vehicle.length_m is None or vehicle.length_m > rules.max_vehicle_length_m
+        ):
+            return "Длина машины неизвестна или превышает предел маршрута"
+        if rules.require_route_passable and vehicle.route_passable is not True:
+            return "Проходимость маршрута для машины не подтверждена"
+        cycle = self._config.cycle_minutes * 60
+        assignment = max(cycle, DURATION - self.second - 1)
+        if rules.energy_per_cycle_percent is not None:
+            required = ceil(assignment / cycle) * rules.energy_per_cycle_percent + rules.minimum_remaining_charge_percent
+            if vehicle.charge_percent is None or vehicle.charge_percent < required:
+                return "Заряд неизвестен или недостаточен для работы на линии"
+        if rules.require_driver and (
+            vehicle.driver_available is not True or vehicle.driver_shift_end_second is None
+            or vehicle.driver_shift_end_second < self.second + 1 + assignment
+        ):
+            return "Нет доступного водителя с достаточным временем до конца смены"
+        return None
+
+    def reserve_unavailable_reason(self) -> str | None:
+        reasons = dict.fromkeys(self.reserve_block(bus.id) for bus in self._buses if bus.reserve)
+        return ". ".join(reason for reason in reasons if reason) or None
 
     def deployed_count(self) -> int:
         return sum(not bus.reserve and bus.short_turn is None for bus in self._buses)
@@ -157,7 +187,7 @@ class Simulation:
                     return False
                 bus.hold = (bus.next_stop, command.seconds, result)
                 return True
-            if not bus.reserve:
+            if not bus.reserve or self.reserve_block(bus.id) is not None:
                 return False
             if command.kind == "SHORT_TURN":
                 turn = next((i for i, stop in enumerate(self._stops) if stop[0] == command.stop_id), None)

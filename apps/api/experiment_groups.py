@@ -57,7 +57,8 @@ def create_group(session: Session, service: RunService, key: str, body: Experime
     if group.inputs != inputs:
         raise HTTPException(409, "Ключ уже использован для другого эксперимента")
     if not group.run_ids:
-        runs = [service.create(RunCreate(**inputs, policy=policy), session, automatic=True) for policy in Policy]
+        runs = [service.create(RunCreate(**inputs, policy=policy), session, automatic=True,
+                               experiment_group_id=group_id) for policy in Policy]
         if len({run.manifest_hash for run in runs}) != 1:
             raise HTTPException(409, "Входы эксперимента изменились при создании прогонов")
         group.run_ids = [run.id for run in runs]

@@ -70,6 +70,7 @@ def test_experiment_triplet_and_resume(client, monkeypatch, scenario, policy, ki
     monkeypatch.setattr(main, "run_service", RunService())
     path = f"{GROUPS}/{initial.id}"
     before = client.get(path).json()
+    assert client.get(path + "/export").status_code == 409
     assert before["runs"][0]["simulation_seconds"] == 60
     assert client.get(path).json() == before
     assert client.post(f"{RUNS}/{run_id}/advance", json={"simulation_seconds": 60}).status_code == 409
@@ -77,6 +78,16 @@ def test_experiment_triplet_and_resume(client, monkeypatch, scenario, policy, ki
     result = client.get(path).json()
     assert result["status"] == "completed"
     assert result["comparison"]["run_mode"] == "automatic"
+    export = client.get(path + "/export")
+    assert export.json() == result["comparison"]
+    assert export.headers["content-disposition"] == f'attachment; filename="comparison-{export.json()["id"]}.json"'
+    filters = {"scenario_id": scenario, "status": "completed", "run_mode": "automatic", "limit": 2}
+    page1 = client.get(RUNS, params=filters).json()
+    page2 = client.get(RUNS, params={**filters, "after": page1["next_after"]}).json()
+    assert len(page1["items"]) == 2 and len(page2["items"]) == 1 and page2["next_after"] is None
+    assert {row["id"] for row in page1["items"] + page2["items"]} == {row["run_id"] for row in result["runs"]}
+    assert all(row["experiment_group_id"] == initial.id for row in page1["items"] + page2["items"])
+    assert client.get(RUNS, params={**filters, "after": "missing"}).status_code == 422
     assert client.post(GROUPS, json=payload, headers={"Idempotency-Key": "trial"}).json() == result
     assert client.post(GROUPS, json={**payload, "seed": 43}, headers={"Idempotency-Key": "trial"}).status_code == 409
     for item in result["runs"]:
@@ -152,6 +163,11 @@ def test_a8_modes_and_replay(client, monkeypatch, mode, failure, rate, coverage)
             assert row["load_after"]["value"] is None and snapshot["data_quality"] == "low"
             assert row["boardings"]["value"] is None
             assert row["boardings"]["lower"] == info["fare_entries"]
+    if coverage != "complete":
+        assert client.get(path + "/demand-estimates").json() == []
+        assert all(row["passengers_per_hour"]["value"] is None for row in snapshot["estimates"])
+        recommendations = client.get(path + "/recommendations").json()["items"]
+        assert not any("N_req =" in text for item in recommendations for text in item["constraints"])
     events = client.get(path + "/events?limit=500").json()
     assert any(e["kind"] == "ENTRY" for e in events["items"]) == mode.startswith("fare")
     wire = json.dumps([snapshot, events, run])

@@ -74,6 +74,35 @@ def test_frequency_count_needs_clean_uncensored_segment_flow() -> None:
         assert options["PLAN_FEEDER"].recommendation.status == "unavailable"
 
 
+def test_scenario_reserve_constraints_apply_before_recommendation_and_dispatch() -> None:
+    config = ScenarioConfig.model_validate_json(Path("apps/api/scenario.json").read_bytes())
+    stops = (("first", 74.0, 42.0), ("middle", 74.0, 42.1), ("last", 74.0, 42.2))
+    approved = {"length_m": 8, "route_passable": True, "charge_percent": 90,
+                "driver_available": True, "driver_shift_end_second": 8000}
+    for override, message in (
+        ({"length_m": 11}, "Длина"), ({"route_passable": False}, "Проходимость"),
+        ({"charge_percent": 25}, "Заряд"), ({"driver_available": False}, "водителя"),
+        ({"driver_shift_end_second": 100}, "смены"),
+    ):
+        rules = {"max_vehicle_length_m": 10, "require_route_passable": True, "require_driver": True,
+                 "energy_per_cycle_percent": 10, "minimum_remaining_charge_percent": 5}
+        values = {**config.model_dump(), "active_vehicles": 1, "reserve_vehicles": 1, "cycle_minutes": 30}
+        accepted = ScenarioConfig.model_validate({
+            **values, "reserve_constraints": {**rules, "vehicles": {"bus-02": approved}},
+        })
+        rejected = ScenarioConfig.model_validate({
+            **values, "reserve_constraints": {**rules, "vehicles": {"bus-02": {**approved, **override}}},
+        })
+        sim = Simulation(rejected, stops, 23, Observations("run"))
+        assert not sim.ready_reserves()
+        assert message in (sim.reserve_unavailable_reason() or "")
+        assert not sim.schedule_command(Command("DISPATCH_RESERVE", "bus-02"), lambda *_: None)
+        eligible = Simulation(accepted, stops, 23, Observations("run"))
+        assert eligible.ready_reserves() == ("bus-02",)
+        assert eligible.dispatch_reserve()
+        assert accepted.manifest_parameters() != rejected.manifest_parameters()
+
+
 def test_two_commands_cannot_claim_the_same_reserve_before_departure() -> None:
     config = ScenarioConfig.model_validate_json(Path("apps/api/scenario.json").read_bytes())
     config = config.model_copy(update={"active_vehicles": 1, "reserve_vehicles": 1})

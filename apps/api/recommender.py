@@ -34,6 +34,7 @@ class Fleet:
     ready: tuple[str, ...]
     vehicles: tuple[VehicleState, ...]
     arrivals: tuple[tuple[str, datetime], ...] = ()
+    reserve_unavailable_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,8 @@ def recommend(
             or item.headway_minutes.value <= 0 for item in recent.get(stop, [])
         ) for stop in limits.stops[:-1]
     )
+    conflict = any(item.observation and item.observation.agreement == "conflict"
+                   for items in recent.values() for item in items)
     full = any(item.boardings.censored for items in recent.values() for item in items)
     risk = ("Устойчивый риск нехватки мест подтверждён в нескольких окнах." if recurrent else
             "Повторная высокая загрузка и ограниченная посадка; проверяем устойчивость по окнам." if sustained else
@@ -136,7 +139,7 @@ def recommend(
                 and flow.value >= 0 and not flow.censored):
             rates[segment.from_stop_id].append(flow.value)
     demand = None
-    if not missing and not full and all(len(rates[stop]) >= 3 for stop in limits.stops[:-1]):
+    if not missing and not full and not conflict and all(len(rates[stop]) >= 3 for stop in limits.stops[:-1]):
         demand = max(median(rates[stop]) for stop in limits.stops[:-1])
     h_cap = 60 * limits.planning_ratio * limits.capacity / demand if demand else None
     required = ceil(limits.cycle_minutes / h_cap) if h_cap else None
@@ -206,7 +209,7 @@ def recommend(
         "DISPATCH_RESERVE", risk, ["Занимает одну машину до конца прогона. Действующие рейсы сохраняются.",
                                   "При равномерном выпуске риск может снизиться; фактические интервалы зависят от выпуска."],
         interval=new_interval, ratio=min(1.0, demand * new_interval / (60 * limits.capacity)) if demand is not None else None,
-        unavailable="Нет готовой резервной машины." if not reserve else
+        unavailable=(fleet.reserve_unavailable_reason or "Нет готовой резервной машины.") if not reserve else
         "Для пробного выпуска нужен повторный риск нехватки мест." if not sustained else None,
         command=Command("DISPATCH_RESERVE", reserve) if reserve and sustained else None,
     ))
@@ -230,7 +233,8 @@ def recommend(
                             "Риск на общем участке может снизиться; эффект зависит от пунктов назначения."],
         interval=short_gap, ratio=None, unavailable=(
             "Нет подтверждённого разрешённого разворота после проблемного участка."
-            if not turn else "Для сохранения дальних рейсов нужна готовая резервная машина." if not reserve else None
+            if not turn else (fleet.reserve_unavailable_reason or "Для сохранения дальних рейсов нужна готовая резервная машина.")
+            if not reserve else None
         ), command=Command("SHORT_TURN", reserve, turn[0], seconds=turn[1]) if reserve and turn else None,
     ))
     options.append(option(
