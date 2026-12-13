@@ -495,6 +495,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RunMetrics'
+          headers:
+            Content-Disposition:
+              description: 'Имя файла метрик: attachment; filename="run-{run_id}.json".'
+              required: true
+              schema:
+                type: string
         '422':
           content:
             application/json:
@@ -534,6 +540,12 @@ paths:
       responses:
         '201':
           description: Successful Response
+          headers:
+            Content-Disposition:
+              description: 'Имя файла сравнения: attachment; filename="comparison-{id}.json".'
+              required: true
+              schema:
+                type: string
           content:
             application/json:
               schema:

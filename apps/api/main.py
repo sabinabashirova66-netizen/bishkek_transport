@@ -173,7 +173,20 @@ def events(run_id: str, after: int = Query(default=0, ge=0), limit: int = Query(
         return run_service.events(run_id, after, limit, session)
 
 
-@app.get("/api/v1/runs/{run_id}/metrics", response_model=RunMetrics, responses={**PENDING, **ERRORS}, tags=["runs"])
+@app.get(
+    "/api/v1/runs/{run_id}/metrics",
+    response_model=RunMetrics,
+    responses={
+        200: {"headers": {"Content-Disposition": {
+            "description": 'Имя файла метрик: attachment; filename="run-{run_id}.json".',
+            "required": True,
+            "schema": {"type": "string"},
+        }}},
+        **PENDING,
+        **ERRORS,
+    },
+    tags=["runs"],
+)
 def metrics(run_id: str, response: Response) -> RunMetrics:
     with SessionLocal() as session:
         result = run_service.metrics(run_id, session)
@@ -181,7 +194,21 @@ def metrics(run_id: str, response: Response) -> RunMetrics:
     return result
 
 
-@app.post("/api/v1/comparisons", response_model=Comparison, status_code=201, responses={**PENDING, **ERRORS}, tags=["comparisons"])
+@app.post(
+    "/api/v1/comparisons",
+    response_model=Comparison,
+    status_code=201,
+    responses={
+        201: {"headers": {"Content-Disposition": {
+            "description": 'Имя файла сравнения: attachment; filename="comparison-{id}.json".',
+            "required": True,
+            "schema": {"type": "string"},
+        }}},
+        **PENDING,
+        **ERRORS,
+    },
+    tags=["comparisons"],
+)
 def comparison(body: ComparisonCreate, response: Response) -> Comparison:
     with SessionLocal() as session:
         result = run_service.comparison(body, session)
