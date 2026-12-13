@@ -173,7 +173,18 @@ def events(run_id: str, after: int = Query(default=0, ge=0), limit: int = Query(
         return run_service.events(run_id, after, limit, session)
 
 
-@app.get("/api/v1/runs/{run_id}/metrics", response_model=RunMetrics, responses={**PENDING, **ERRORS}, tags=["runs"])
+def export_response(filename: str) -> dict[str, Any]:
+    return {"headers": {"Content-Disposition": {
+        "description": f'Имя JSON-файла для скачивания: attachment; filename="{filename}"',
+        "schema": {"type": "string"},
+        "required": True,
+    }}}
+
+
+@app.get(
+    "/api/v1/runs/{run_id}/metrics", response_model=RunMetrics, tags=["runs"],
+    responses={**PENDING, **ERRORS, 200: export_response("run-{run_id}.json")},
+)
 def metrics(run_id: str, response: Response) -> RunMetrics:
     with SessionLocal() as session:
         result = run_service.metrics(run_id, session)
@@ -181,7 +192,10 @@ def metrics(run_id: str, response: Response) -> RunMetrics:
     return result
 
 
-@app.post("/api/v1/comparisons", response_model=Comparison, status_code=201, responses={**PENDING, **ERRORS}, tags=["comparisons"])
+@app.post(
+    "/api/v1/comparisons", response_model=Comparison, status_code=201, tags=["comparisons"],
+    responses={**PENDING, **ERRORS, 201: export_response("comparison-{id}.json")},
+)
 def comparison(body: ComparisonCreate, response: Response) -> Comparison:
     with SessionLocal() as session:
         result = run_service.comparison(body, session)
