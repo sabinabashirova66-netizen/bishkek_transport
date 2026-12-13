@@ -150,6 +150,126 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /api/v1/experiment-groups:
+    post:
+      tags:
+      - experiments
+      summary: Start Experiment
+      operationId: start_experiment_api_v1_experiment_groups_post
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentCreate'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentGroup'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/experiment-groups/{group_id}:
+    get:
+      tags:
+      - experiments
+      summary: Read Experiment
+      operationId: read_experiment_api_v1_experiment_groups__group_id__get
+      parameters:
+      - name: group_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Group Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentGroup'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/experiment-groups/{group_id}/resume:
+    post:
+      tags:
+      - experiments
+      summary: Resume Experiment
+      operationId: resume_experiment_api_v1_experiment_groups__group_id__resume_post
+      parameters:
+      - name: group_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Group Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentGroup'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
   /api/v1/runs/{run_id}/advance:
     post:
       tags:
@@ -674,6 +794,13 @@ components:
       title: ApiError
     Comparison:
       properties:
+        run_mode:
+          type: string
+          enum:
+          - manual
+          - automatic
+          title: Run Mode
+          default: manual
         id:
           type: string
           title: Id
@@ -916,6 +1043,134 @@ components:
       required:
       - items
       title: EventPage
+    ExperimentCreate:
+      properties:
+        scenario_id:
+          type: string
+          title: Scenario Id
+        seed:
+          type: integer
+          title: Seed
+        overrides:
+          properties:
+            capacity:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Capacity
+            demand_passengers_per_hour:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Demand Passengers Per Hour
+            cycle_minutes:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Cycle Minutes
+            active_vehicles:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Active Vehicles
+            reserve_vehicles:
+              type: integer
+              minimum: 0.0
+              title: Reserve Vehicles
+            planning_load_ratio:
+              type: number
+              maximum: 1.0
+              exclusiveMinimum: 0.0
+              title: Planning Load Ratio
+            traffic_jitter_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Traffic Jitter Seconds
+            alternating_delay_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Alternating Delay Seconds
+            door_counter_failure:
+              type: boolean
+              title: Door Counter Failure
+            observation_mode:
+              type: string
+              enum:
+              - door
+              - fare_complete
+              - fare_partial
+              - sensor_failure
+              title: Observation Mode
+            fare_miss_rate:
+              type: number
+              maximum: 1.0
+              minimum: 0.0
+              title: Fare Miss Rate
+          additionalProperties: false
+          type: object
+          title: Overrides
+      type: object
+      required:
+      - scenario_id
+      - seed
+      title: ExperimentCreate
+    ExperimentGroup:
+      properties:
+        id:
+          type: string
+          title: Id
+        inputs:
+          $ref: '#/components/schemas/ExperimentCreate'
+        manifest_hash:
+          type: string
+          title: Manifest Hash
+        status:
+          type: string
+          enum:
+          - created
+          - running
+          - completed
+          - failed
+          title: Status
+        runs:
+          items:
+            $ref: '#/components/schemas/ExperimentRun'
+          type: array
+          title: Runs
+        comparison:
+          anyOf:
+          - $ref: '#/components/schemas/Comparison'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - inputs
+      - manifest_hash
+      - status
+      - runs
+      - comparison
+      title: ExperimentGroup
+    ExperimentRun:
+      properties:
+        run_id:
+          type: string
+          title: Run Id
+        policy:
+          $ref: '#/components/schemas/Policy'
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        simulation_seconds:
+          type: integer
+          title: Simulation Seconds
+        duration_seconds:
+          type: integer
+          title: Duration Seconds
+      type: object
+      required:
+      - run_id
+      - policy
+      - status
+      - simulation_seconds
+      - duration_seconds
+      title: ExperimentRun
     Forecast:
       properties:
         headway_minutes:

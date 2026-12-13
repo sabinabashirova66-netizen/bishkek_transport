@@ -360,6 +360,16 @@ class ComparisonRecord(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime())
 
 
+class ExperimentGroupRecord(Base):
+    __tablename__ = "experiment_groups"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    request_key: Mapped[str] = mapped_column(String(200), unique=True)
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSON)
+    run_ids: Mapped[list[str]] = mapped_column(JSON)
+    comparison: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+
 class ComparisonRunRecord(Base):
     __tablename__ = "comparison_runs"
 
