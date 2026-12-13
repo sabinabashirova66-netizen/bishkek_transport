@@ -57,6 +57,16 @@ export function Comparison({ api, runs, online }: { api: ApiClient; runs: Run[];
     }
   }
 
+  function download() {
+    if (!result) return
+    const url = URL.createObjectURL(new Blob([JSON.stringify(result)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `comparison-${result.id}.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
   return <section className="analysis-workspace comparison-workspace" aria-labelledby="comparison-title">
     <h2 id="comparison-title">Сравнение завершённых прогонов</h2>
     <form className="run-fields" onSubmit={compare}>
@@ -85,7 +95,7 @@ export function Comparison({ api, runs, online }: { api: ApiClient; runs: Run[];
           })}
         </tr>)}</tbody>
       </table></div> : !result.warning && <p role="status">Сервер отклонил сопоставимость выбранных прогонов.</p>}
-      <p>Экспорт пока недоступен.</p>
+      <button className="button secondary" type="button" onClick={download}>Скачать сравнение JSON</button>
     </>}
   </section>
 }

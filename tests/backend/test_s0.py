@@ -1,12 +1,29 @@
 import json
 from pathlib import Path
 
+import yaml
 from fastapi.testclient import TestClient
 
 from apps.api.main import app
 from apps.api.schemas import Recommendation, Snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_export_headers_in_both_openapi_documents() -> None:
+    live = TestClient(app).get("/openapi.json").json()
+    frozen = yaml.safe_load((ROOT / "contracts/openapi.yaml").read_text(encoding="utf-8"))
+    for path, method, status, filename in (
+        ("/api/v1/runs/{run_id}/metrics", "get", "200", "run-{run_id}.json"),
+        ("/api/v1/comparisons", "post", "201", "comparison-{id}.json"),
+    ):
+        for spec in (live, frozen):
+            response = spec["paths"][path][method]["responses"][status]
+            assert "application/json" in response["content"]
+            header = response["headers"]["Content-Disposition"]
+            assert header["schema"]["type"] == "string"
+            assert header["required"] is True
+            assert filename in header["description"]
 
 
 def test_health_contract() -> None:

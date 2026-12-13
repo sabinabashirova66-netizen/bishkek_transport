@@ -256,7 +256,9 @@ class Simulation:
         self._observations.gps_event(self.second, GpsReading(bus.id, bus.trip, longitude, latitude, next_id, self.second))
         self._observations.stop(StopReading(
             self.second, bus.id, bus.trip, self._stops[bus.stop][0],
-            alighted, boarded, self._config.capacity, terminal, starts_empty=start,
+            None if self._config.door_counter_failure else alighted,
+            None if self._config.door_counter_failure else boarded,
+            self._config.capacity, terminal, starts_empty=start,
             full_route=bus.short_turn is None,
         ))
         if terminal:

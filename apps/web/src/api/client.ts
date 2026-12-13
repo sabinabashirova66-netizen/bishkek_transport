@@ -4,7 +4,7 @@ export class ApiClientError extends Error {
   constructor(message: string, public readonly status: number, public readonly code = 'HTTP_ERROR', public readonly details?: Record<string, unknown> | null) { super(message) }
 }
 export class ApiClient {
-  constructor(private readonly baseUrl = '/api/v1', private readonly fetcher: typeof fetch = fetch) {}
+  constructor(private readonly baseUrl = '/api/v1', private readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis)) {}
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
     let response: Response
     const headers = new Headers(init?.headers)

@@ -22,6 +22,10 @@ services:
         condition: service_healthy
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3))['database'] == 'ok'"]
+      interval: 3s
+      retries: 20
   web:
     build:
       context: .
@@ -30,6 +34,7 @@ services:
       - api
     environment:
       VITE_PROXY_TARGET: http://api:8000
+      VITE_DATA_SOURCE: api
     ports:
       - "5173:5173"
 volumes:

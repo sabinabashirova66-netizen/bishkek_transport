@@ -154,6 +154,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(15000)
   const frontend = 'http://127.0.0.1:' + proxy.address().port
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname.startsWith('/api/v1/') && response.status() >= 500) {
+      console.error('Ошибка прокси/API:', response.status(), new URL(response.url()).pathname)
+    }
+  })
   const externalRequests = []
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url())
@@ -179,7 +184,12 @@ try {
   }
   assert.deepEqual(externalRequests, [], 'При отрисовке карты были запросы за пределы локального сервера')
   async function create(policy) {
-    await page.getByLabel('Сценарий', { exact: true }).selectOption(scenarioId)
+    try {
+      await page.getByLabel('Сценарий', { exact: true }).selectOption(scenarioId)
+    } catch (error) {
+      const errors = await page.getByRole('alert').allTextContents()
+      throw new Error(`Не удалось выбрать сценарий ${scenarioId}: ${errors.join(' ')}`, { cause: error })
+    }
     await page.getByLabel('Начальное число (seed)', { exact: true }).fill(String(seed))
     await page.getByLabel('Политика', { exact: true }).selectOption(policy)
     const run = await clickResponse(page, 'Создать прогон', '/runs')
@@ -265,7 +275,7 @@ try {
       const { items } = await apiJson(`/runs/${fixed.id}/recommendations`)
       const recommendation = items.find(({ kind, status }) => status === 'available' && ['HOLD', 'DISPATCH_RESERVE', 'SHORT_TURN'].includes(kind))
       if (recommendation) {
-        const option = page.locator('.decision-option').filter({ hasText: recommendation.reason }).first()
+        const option = page.locator(`[data-recommendation-id=${JSON.stringify(recommendation.id)}]`)
         await option.waitFor()
         for (const width of [390, 1366]) {
           await checkLayout(page, width, ['.recommendation-card', '.decision-option'])
@@ -277,7 +287,7 @@ try {
         const linkedAlert = snapshot.alerts.find(({ id }) => recommendation.evidence_ids.includes(id))
         if (linkedAlert) {
           const problem = page.locator('.decision-problem').filter({ hasText: linkedAlert.message })
-            .filter({ has: page.locator('.decision-option').filter({ hasText: recommendation.reason }) })
+            .filter({ has: option })
           await problem.getByText('Доказательства', { exact: true }).click()
           assert.ok(await problem.locator('details[open]').isVisible())
         }
@@ -346,6 +356,11 @@ try {
     assert.equal(run.manifest_hash, result.manifest_hash)
     assert.deepEqual(await apiJson(`/runs/${run.id}/metrics`), result.runs.find(({ run_id }) => run_id === run.id))
   }
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.getByRole('button', { name: 'Скачать сравнение JSON' }).click(),
+  ])
+  assert.equal(download.suggestedFilename(), `comparison-${result.id}.json`)
+  assert.deepEqual(JSON.parse(await readFile(await download.path(), 'utf8')), result)
   const table = page.getByRole('table', { name: 'Итоговые показатели сервера' })
   await table.waitFor()
   for (const width of [1366, 390]) {

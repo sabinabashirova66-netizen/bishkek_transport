@@ -34,11 +34,11 @@ export function RunControls({ scenarios, run, runId, status, disabled, create, s
 
   return <section className="filters run-controls" aria-label="Управление прогонами">
     <form className="run-fields" onSubmit={submit}>
-      <label>Сценарий<select value={selectedScenario} onChange={(event) => setScenario(event.target.value)} disabled={disabled || !scenarios.length}>
+      <label>Сценарий<select aria-label="Сценарий" value={selectedScenario} onChange={(event) => setScenario(event.target.value)} disabled={disabled || !scenarios.length}>
         {!scenarios.length && <option value="">Нет сценариев</option>}
         {scenarios.map(({ id, title }) => <option value={id} key={id}>{title}</option>)}
       </select></label>
-      <label>Политика<select value={policy} onChange={(event) => setPolicy(event.target.value as Policy)} disabled={disabled}>
+      <label>Политика<select aria-label="Политика" value={policy} onChange={(event) => setPolicy(event.target.value as Policy)} disabled={disabled}>
         {policies.map((item) => <option key={item} value={item}>{policyLabels[item]}</option>)}
       </select></label>
       <label>Начальное число (seed)<input type="number" required step={1} value={seed} onChange={(event) => setSeed(event.target.value)} disabled={disabled} /></label>
@@ -51,7 +51,7 @@ export function RunControls({ scenarios, run, runId, status, disabled, create, s
     {runId && <div className="run-fields">
       <span role="status">{status ? runStatuses[status] : 'Загрузка прогона…'}{run && ` · ${policyLabels[run.policy]} · seed ${run.seed}`}</span>
       {status && status !== 'completed' && status !== 'failed' && <>
-        <label>Скорость<select value={selectedSpeed} onChange={(event) => setSpeed(Number(event.target.value))} disabled={disabled}>
+        <label>Скорость<select aria-label="Скорость" value={selectedSpeed} onChange={(event) => setSpeed(Number(event.target.value))} disabled={disabled}>
           {[...new Set([1, 2, 5, 10, 25, 50, 100, selectedSpeed])].sort((a, b) => a - b).map((item) => <option key={item} value={item}>{item}×</option>)}
         </select></label>
         <button type="button" className="button primary" disabled={disabled} onClick={() => control({ action, ...(action === 'pause' ? {} : { speed: selectedSpeed }) })}>
