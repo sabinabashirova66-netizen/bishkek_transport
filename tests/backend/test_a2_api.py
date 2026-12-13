@@ -229,6 +229,17 @@ def test_persisted_contract_for_consecutive_runs_and_sse(
     assert spec["paths"]["/api/v1/runs/{run_id}/stream"]["get"]["responses"]["200"]["content"] == {
         "text/event-stream": {"schema": {"type": "string"}},
     }
+    live_paths = client.get("/openapi.json").json()["paths"]
+    for endpoint, method, status in (
+        ("/api/v1/runs/{run_id}/metrics", "get", "200"),
+        ("/api/v1/comparisons", "post", "201"),
+    ):
+        live_response = live_paths[endpoint][method]["responses"][status]
+        frozen_response = spec["paths"][endpoint][method]["responses"][status]
+        header = live_response["headers"]["Content-Disposition"]
+        assert header == frozen_response["headers"]["Content-Disposition"]
+        assert header["required"] is True and header["schema"] == {"type": "string"}
+        assert "application/json" in live_response["content"]
     completed = []
     for policy in (Policy.FIXED, Policy.HEADWAY, Policy.CAPACITY_AWARE):
         run = create(client, policy)
@@ -262,7 +273,9 @@ def test_persisted_contract_for_consecutive_runs_and_sse(
         assert len(frames) == last.json()["sequence"]
 
         result = client.get(f"{path}/metrics")
-        assert result.headers["content-disposition"].endswith(f'{run.id}.json"')
+        assert result.status_code == 200, result.text
+        assert result.headers["content-type"] == "application/json"
+        assert result.headers["content-disposition"] == f'attachment; filename="run-{run.id}.json"'
         result_model = RunMetrics.model_validate(result.json())
         assert result_model.passenger_wait_minutes > 0
         assert result_model.missed_first_boarding_ratio > 0
@@ -285,6 +298,8 @@ def test_persisted_contract_for_consecutive_runs_and_sse(
     response = client.post(url, json={"run_ids": completed})
     assert response.status_code == 201, response.text
     comparison = Comparison.model_validate(response.json())
+    assert response.headers["content-type"] == "application/json"
+    assert response.headers["content-disposition"] == f'attachment; filename="comparison-{comparison.id}.json"'
     assert comparison.comparable and [item.run_id for item in comparison.runs] == completed
     with main.SessionLocal() as session:
         count = session.scalar(select(func.count()).select_from(ComparisonRunRecord).where(
