@@ -1,0 +1,284 @@
+{
+  "201": {
+    "scenario_id": "a7-overload",
+    "policy": "HEADWAY",
+    "seed": 42,
+    "run_mode": "manual",
+    "overrides": {
+      "observation_mode": "fare_partial",
+      "fare_miss_rate": 0.2,
+      "door_counter_failure": true
+    },
+    "id": "72310000-1000-4000-8000-000000000001",
+    "status": "created",
+    "created_at": "2026-12-13T02:00:00Z",
+    "model_version": "a8-draft",
+    "config_version": "demo",
+    "executed_policy": null,
+    "observation_mode": "fare_partial",
+    "fare_miss_rate": 0.2,
+    "speed": 1
+  },
+  "422": {
+    "code": "422",
+    "message": "Доля пропусков должна быть от 0 до 1",
+    "details": {
+      "field": "fare_miss_rate"
+    }
+  },
+  "request": {
+    "scenario_id": "a7-overload",
+    "policy": "HEADWAY",
+    "seed": 42,
+    "run_mode": "manual",
+    "overrides": {
+      "observation_mode": "fare_partial",
+      "fare_miss_rate": 0.2,
+      "door_counter_failure": true
+    }
+  },
+  "invalid_request": {
+    "scenario_id": "a7-overload",
+    "policy": "HEADWAY",
+    "seed": 42,
+    "run_mode": "manual",
+    "overrides": {
+      "observation_mode": "fare_partial",
+      "fare_miss_rate": 1.2
+    }
+  },
+  "measurements": {
+    "door": {
+      "vehicle_id": "bus-01",
+      "trip_id": "trip-01",
+      "stop_id": "stop-02",
+      "arrival_at": "2026-12-13T02:00:00Z",
+      "boardings": {
+        "value": 5,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "door_counters",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "alightings": {
+        "value": 2,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "door_counters",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "load_after": {
+        "value": 13,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "door_counters",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "headway_minutes": {
+        "value": 6,
+        "unit": "minutes",
+        "status": "measured",
+        "confidence": "high",
+        "source": "GPS",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "observation": {
+        "primary_source": "door_counters",
+        "coverage": "complete",
+        "agreement": "not_checked",
+        "fare_entries": null,
+        "fare_exits": null,
+        "reason": null
+      }
+    },
+    "fare_complete": {
+      "vehicle_id": "bus-01",
+      "trip_id": "trip-01",
+      "stop_id": "stop-02",
+      "arrival_at": "2026-12-13T02:00:00Z",
+      "boardings": {
+        "value": 5,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "fare",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "alightings": {
+        "value": 2,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "fare",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "load_after": {
+        "value": 13,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "fare",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "headway_minutes": {
+        "value": 6,
+        "unit": "minutes",
+        "status": "measured",
+        "confidence": "high",
+        "source": "GPS",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "observation": {
+        "primary_source": "fare",
+        "coverage": "complete",
+        "agreement": "not_checked",
+        "fare_entries": 5,
+        "fare_exits": 2,
+        "reason": null
+      }
+    },
+    "partial_with_doors": {
+      "vehicle_id": "bus-01",
+      "trip_id": "trip-01",
+      "stop_id": "stop-02",
+      "arrival_at": "2026-12-13T02:00:00Z",
+      "boardings": {
+        "value": 5,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "door_counters",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "alightings": {
+        "value": 2,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "door_counters",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "load_after": {
+        "value": 13,
+        "unit": "passengers",
+        "status": "measured",
+        "confidence": "high",
+        "source": "door_counters",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "headway_minutes": {
+        "value": 6,
+        "unit": "minutes",
+        "status": "measured",
+        "confidence": "high",
+        "source": "GPS",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "observation": {
+        "primary_source": "door_counters",
+        "coverage": "complete",
+        "agreement": "consistent",
+        "fare_entries": 4,
+        "fare_exits": 1,
+        "reason": null
+      }
+    },
+    "partial_without_doors": {
+      "vehicle_id": "bus-01",
+      "trip_id": "trip-01",
+      "stop_id": "stop-02",
+      "arrival_at": "2026-12-13T02:00:00Z",
+      "boardings": {
+        "value": null,
+        "unit": "passengers",
+        "status": "unavailable",
+        "confidence": "low",
+        "source": "fare",
+        "observed_at": "2026-12-13T02:00:00Z",
+        "lower": 4
+      },
+      "alightings": {
+        "value": null,
+        "unit": "passengers",
+        "status": "unavailable",
+        "confidence": "low",
+        "source": "fare",
+        "observed_at": "2026-12-13T02:00:00Z",
+        "lower": 1
+      },
+      "load_after": {
+        "value": null,
+        "unit": "passengers",
+        "status": "unavailable",
+        "confidence": "low",
+        "source": "fare",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "headway_minutes": {
+        "value": 6,
+        "unit": "minutes",
+        "status": "measured",
+        "confidence": "high",
+        "source": "GPS",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "observation": {
+        "primary_source": "fare",
+        "coverage": "partial",
+        "agreement": "not_checked",
+        "fare_entries": 4,
+        "fare_exits": 1,
+        "reason": "Неполные регистрации, счётчик дверей недоступен"
+      }
+    },
+    "sensor_failure": {
+      "vehicle_id": "bus-01",
+      "trip_id": "trip-01",
+      "stop_id": "stop-02",
+      "arrival_at": "2026-12-13T02:00:00Z",
+      "boardings": {
+        "value": null,
+        "unit": "passengers",
+        "status": "unavailable",
+        "confidence": "insufficient_data",
+        "source": "none",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "alightings": {
+        "value": null,
+        "unit": "passengers",
+        "status": "unavailable",
+        "confidence": "insufficient_data",
+        "source": "none",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "load_after": {
+        "value": null,
+        "unit": "passengers",
+        "status": "unavailable",
+        "confidence": "insufficient_data",
+        "source": "none",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "headway_minutes": {
+        "value": 6,
+        "unit": "minutes",
+        "status": "measured",
+        "confidence": "high",
+        "source": "GPS",
+        "observed_at": "2026-12-13T02:00:00Z"
+      },
+      "observation": {
+        "primary_source": "none",
+        "coverage": "unavailable",
+        "agreement": "not_checked",
+        "fare_entries": null,
+        "fare_exits": null,
+        "reason": "Оба источника недоступны"
+      }
+    }
+  }
+}
