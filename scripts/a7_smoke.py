@@ -1,6 +1,7 @@
 """Run the integrated API smoke against a clean local database or an existing Compose stack."""
 
 from argparse import ArgumentParser
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.client import HTTPConnection
 import json
@@ -12,6 +13,7 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Barrier
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -21,7 +23,7 @@ POLICIES = ("FIXED", "HEADWAY", "CAPACITY_AWARE")
 SCENARIOS = {"a7-headway": "HOLD", "a7-overload": "DISPATCH_RESERVE"}
 
 
-def request(base, path, body=None, status=200, headers=None):
+def request(base, path, body=None, status=200, headers=None, *, conflict_ok=False):
     target = urlsplit(base)
     connection = HTTPConnection(target.hostname, target.port, timeout=30)
     try:
@@ -32,6 +34,8 @@ def request(base, path, body=None, status=200, headers=None):
         )
         response = connection.getresponse()
         raw = response.read()
+        if conflict_ok and response.status == 409:
+            return None, dict(response.getheaders())
         assert response.status == status, (path, response.status, raw)
         return json.loads(raw), dict(response.getheaders())
     finally:
@@ -55,6 +59,49 @@ def verify_stream(base, path, sequence):
         assert events == journal["items"]
     finally:
         connection.close()
+
+
+def journal_pages(base, path):
+    cursor = 0
+    while True:
+        page, _ = request(base, f"{path}/events?after={cursor}&limit=500")
+        yield from page["items"]
+        if page["next_after"] is None:
+            break
+        assert page["next_after"] > cursor
+        cursor = page["next_after"]
+
+
+def check_evidence(base, path, snapshot, options):
+    trips = {item["trip_id"] for item in snapshot["measurements"]}
+    refs = {ref for item in snapshot["alerts"] + options["items"] for ref in item["evidence_ids"]}
+    assert refs and refs <= trips, (path, refs - trips)
+    events = list(journal_pages(base, path))
+    for kind in ("BOARD", "ALIGHT"):
+        observed = {event["payload"]["trip_id"] for event in events if event["kind"] == kind}
+        assert refs <= observed, (kind, refs - observed)
+    print(f"{path}: {len(refs)} evidence trip IDs verified", flush=True)
+
+
+def race_reserve(base, path, body):
+    barrier = Barrier(2, timeout=10)
+
+    def attempt(actor):
+        payload = {**body, "actor": actor}
+        key = {"Idempotency-Key": str(uuid4())}
+        barrier.wait()
+        result, _ = request(base, path + "/decisions", payload, 201, key, conflict_ok=True)
+        return result, payload, key
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, ["dispatcher-1", "dispatcher-2"]))
+    winners = [row for row in results if row[0] is not None]
+    assert len(winners) == 1, results
+    remaining, _ = request(base, path + "/recommendations")
+    assert not any(item["kind"] == "DISPATCH_RESERVE" and item["status"] == "available"
+                   for item in remaining["items"])
+    print("Reserve race: 201 + 409", flush=True)
+    return winners[0]
 
 
 def smoke(base):
@@ -106,9 +153,13 @@ def smoke(base):
                     action = next((item for item in recommendations["items"]
                                    if item["kind"] == kind and item["status"] == "available"), None)
                     if action:
+                        check_evidence(base, path, snapshot, recommendations)
                         body = {"recommendation_id": action["id"], "choice": "accept", "actor": "a7-smoke"}
                         key = {"Idempotency-Key": str(uuid4())}
-                        decision, _ = request(base, path + "/decisions", body, status=201, headers=key)
+                        if kind == "DISPATCH_RESERVE":
+                            decision, body, key = race_reserve(base, path, body)
+                        else:
+                            decision, _ = request(base, path + "/decisions", body, status=201, headers=key)
                         repeat, _ = request(base, path + "/decisions", body, status=201, headers=key)
                         assert repeat["id"] == decision["id"]
                         request(base, path + "/decisions", {**body, "choice": "reject"}, status=409, headers=key)

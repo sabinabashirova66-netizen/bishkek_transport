@@ -74,6 +74,21 @@ def test_frequency_count_needs_clean_uncensored_segment_flow() -> None:
         assert options["PLAN_FEEDER"].recommendation.status == "unavailable"
 
 
+def test_two_commands_cannot_claim_the_same_reserve_before_departure() -> None:
+    config = ScenarioConfig.model_validate_json(Path("apps/api/scenario.json").read_bytes())
+    config = config.model_copy(update={"active_vehicles": 1, "reserve_vehicles": 1})
+    stops = (("first", 74.0, 42.0), ("middle", 74.0, 42.1), ("last", 74.0, 42.2))
+    sim = Simulation(config, stops, 23, Observations("run"))
+    [vehicle] = sim.ready_reserves()
+    results = []
+    for actor, expected in (("first", True), ("second", False)):
+        command = Command("DISPATCH_RESERVE", vehicle)
+        assert sim.schedule_command(command, lambda at, ok, who=actor: results.append((who, ok))) is expected
+    assert not sim.ready_reserves()
+    sim.advance(1)
+    assert results == [("first", True)]
+
+
 def test_short_turn_and_release_keep_existing_full_trips() -> None:
     config = ScenarioConfig.model_validate_json(Path("apps/api/scenario.json").read_bytes())
     config = config.model_copy(update={"active_vehicles": 1, "cycle_minutes": 12})
