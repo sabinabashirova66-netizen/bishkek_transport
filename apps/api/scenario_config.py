@@ -2,7 +2,9 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraints, model_validator
+
+Mode = Literal["door", "fare_complete", "fare_partial", "sensor_failure"]
 
 DomainId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)]
 
@@ -23,6 +25,22 @@ class ScenarioConfig(BaseModel):
     traffic_jitter_seconds: int = Field(default=90, ge=0, le=600)
     alternating_delay_seconds: int = Field(default=0, ge=0, le=600)
     door_counter_failure: bool = False
+    observation_mode: Mode = "door"
+    fare_miss_rate: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_rate(self) -> "ScenarioConfig":
+        if self.fare_miss_rate and self.observation_mode != "fare_partial":
+            raise ValueError("Пропуски допустимы только для неполной регистрации")
+        return self
+
+    def apply_overrides(self, overrides: dict[str, float | int | str | bool]) -> "ScenarioConfig":
+        if overrides.keys() - (set(ScenarioConfig.model_fields) - {"version", "status", "route_id"}):
+            raise ValueError("Неизвестное или неизменяемое поле сценария")
+        values = self.model_dump()
+        if "observation_mode" in overrides:
+            values["fare_miss_rate"] = 0
+        return ScenarioConfig.model_validate({**values, **overrides})
 
     def manifest_parameters(self) -> dict[str, object]:
         # Preserve the original A5 digest for legacy configurations.
@@ -30,6 +48,10 @@ class ScenarioConfig(BaseModel):
 
     def parameter_labels(self) -> dict[str, str]:
         return {
+            "observation_mode": "Источник наблюдений",
+            "fare_miss_rate": "Доля пропусков регистрации",
+            "door_counter_failure": "Отказ дверных счётчиков",
+            "alternating_delay_seconds": "Задержка, с",
             "capacity": "Вместимость автобуса, чел.",
             "demand_passengers_per_hour": "Сценарный спрос, чел./ч",
             "cycle_minutes": "Время оборота, мин.",

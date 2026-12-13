@@ -84,6 +84,7 @@ def install_corridor(session: Session, network: Network) -> None:
             demand_passengers_per_hour=preset.demand, cycle_minutes=48, active_vehicles=12,
             reserve_vehicles=preset.reserve, planning_load_ratio=0.85, traffic_jitter_seconds=0,
             alternating_delay_seconds=preset.delay, door_counter_failure=preset.door_counter_failure,
+            observation_mode="sensor_failure" if preset.door_counter_failure else "door",
         )
         insert_once(
             session, ScenarioRecord, id=preset.id, title=preset.title, description=DESCRIPTION,
