@@ -44,12 +44,12 @@ jobs:
           docker compose stop api db
           docker compose up --no-build --wait db api
           python -m scripts.a8_smoke check-a8 "$RUNNER_TEMP/a8-before.json"
-      - name: Verify A10 catalog and exports after a database restart
+      - name: Verify both observation sources and restore experiment results
         run: |
-          python -m scripts.a9_smoke --save "$RUNNER_TEMP/a10-before.json"
+          python -m scripts.a9_smoke --release --save "$RUNNER_TEMP/a11-before.json"
           docker compose stop api db
           docker compose up --no-build --wait db api
-          python -m scripts.a9_smoke --verify "$RUNNER_TEMP/a10-before.json"
+          python -m scripts.a9_smoke --verify "$RUNNER_TEMP/a11-before.json"
       - if: failure()
         run: docker compose logs
       - if: always()
