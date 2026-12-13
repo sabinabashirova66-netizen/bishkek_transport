@@ -87,6 +87,7 @@ class _LiveRun:
                 self.simulation.deployed_count(), self.simulation.ready_reserves(),
                 tuple(estimator.vehicle(gps, self.capacity, second) for gps in self.simulation.gps()),
                 self.simulation.arrival_estimates(),
+                self.simulation.reserve_unavailable_reason(),
             )
             options = recommend(
                 self.record.id, timestamp(second), self.limits, fleet,
@@ -208,7 +209,8 @@ class RunService:
             if len(self._cache) > 8:
                 self._cache.popitem(last=False)
 
-    def create(self, body: RunCreate, session: Session, *, automatic: bool = False) -> Run:
+    def create(self, body: RunCreate, session: Session, *, automatic: bool = False,
+               experiment_group_id: str | None = None) -> Run:
         scenario = session.get(ScenarioRecord, body.scenario_id)
         if scenario is None:
             raise HTTPException(404, "Сценарий не найден")
@@ -246,6 +248,7 @@ class RunService:
             config_version=f"{config.version[:40]}-{digest[:24]}",
             run_mode="automatic" if automatic else body.run_mode,
             executed_policy=body.policy.value if automatic else None,
+            experiment_group_id=experiment_group_id,
             parameters={**inputs, "overrides": body.overrides, "operations": [], "input_hash": digest}, speed=1,
         )
         try:
@@ -312,6 +315,12 @@ class RunService:
                 session.commit()
                 raise HTTPException(500, "Ошибка симуляции. Прогон завершился с ошибкой")
             self._save(session, record, run, after, {"action": "advance", "seconds": seconds})
+            estimates = run.observations.estimator.demand(run.record.simulation_time or timestamp(0))
+            current = {item["stop_id"]: item for item in record.demand_estimates or []}
+            current.update((item.stop_id, item.model_dump(mode="json")) for item in estimates
+                           if item.passengers_per_hour.value is not None and not item.passengers_per_hour.censored)
+            if current:
+                record.demand_estimates = list(current.values())
             if run.record.status == RunStatus.completed:
                 metrics = run.simulation.metrics(run_id, datetime.now(UTC), run.dispatch.rejection_count())
                 session.add(RunMetricsRecord(**metrics.model_dump()))

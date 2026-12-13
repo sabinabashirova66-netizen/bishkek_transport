@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON, BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey,
-    ForeignKeyConstraint, Integer, String, Text, UniqueConstraint,
+    ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Mapped, mapped_column
@@ -123,10 +123,13 @@ class ScenarioRecord(Base):
 
 
 class RunRecord(Base):
+    experiment_group_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    demand_estimates: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     run_mode: Mapped[str] = mapped_column(String(16), server_default="manual")
     executed_policy: Mapped[str | None] = mapped_column(String(32))
     __tablename__ = "runs"
     __table_args__ = (
+        Index("ix_runs_catalog_order", "created_at", "id"),
         CheckConstraint("policy IN ('FIXED', 'HEADWAY', 'CAPACITY_AWARE')", name="ck_runs_policy"),
         CheckConstraint("status IN ('created', 'running', 'paused', 'completed', 'failed')", name="ck_runs_status"),
         CheckConstraint("speed > 0", name="ck_runs_speed"),

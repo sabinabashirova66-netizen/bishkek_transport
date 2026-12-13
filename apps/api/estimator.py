@@ -266,10 +266,18 @@ class Estimator:
                                     Confidence.medium if len(days) >= 2 else Confidence.low)
             censored_at = self._censored_at.get(stop_id)
             value.censored = censored_at is not None and start <= censored_at <= now
+            latest = self._latest_stop.get(stop_id)
+            incomplete = latest is not None and (
+                latest.load_after.value is None
+                or (latest.observation is not None and latest.observation.agreement == "conflict")
+            )
+            if incomplete:
+                value = unavailable("passengers/hour", "uncensored_boarding_rate_median")
             estimates.append(DemandEstimate(
                 stop_id=stop_id, direction_id=self._direction_id, window_start=start, window_end=start + WINDOW,
                 passengers_per_hour=value, sample_count=len(rates),
-                basis=("Медиана темпов посадки в сопоставимых окнах; границы по выборке."
+                basis=("Свежий замер неполный или противоречивый." if incomplete else
+                       "Медиана темпов посадки в сопоставимых окнах; границы по выборке."
                        if value.value is not None else "Меньше трёх интервалов с полной посадкой."),
             ))
         return estimates

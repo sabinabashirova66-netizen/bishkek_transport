@@ -7,6 +7,26 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraint
 Mode = Literal["door", "fare_complete", "fare_partial", "sensor_failure"]
 
 DomainId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)]
+SCENARIO_ONLY = {"version", "status", "route_id", "reserve_constraints"}
+
+
+class ReserveVehicleConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    length_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    route_passable: bool | None = None
+    charge_percent: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    driver_available: bool | None = None
+    driver_shift_end_second: int | None = Field(default=None, ge=0)
+
+
+class ReserveConstraints(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    vehicles: dict[DomainId, ReserveVehicleConfig]
+    max_vehicle_length_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    require_route_passable: bool = False
+    energy_per_cycle_percent: float | None = Field(default=None, gt=0, le=100, allow_inf_nan=False)
+    minimum_remaining_charge_percent: float = Field(default=0, ge=0, le=100, allow_inf_nan=False)
+    require_driver: bool = False
 
 
 class ScenarioConfig(BaseModel):
@@ -27,6 +47,7 @@ class ScenarioConfig(BaseModel):
     door_counter_failure: bool = False
     observation_mode: Mode = "door"
     fare_miss_rate: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
+    reserve_constraints: ReserveConstraints | None = None
 
     @model_validator(mode="after")
     def validate_rate(self) -> "ScenarioConfig":
@@ -35,7 +56,7 @@ class ScenarioConfig(BaseModel):
         return self
 
     def apply_overrides(self, overrides: dict[str, float | int | str | bool]) -> "ScenarioConfig":
-        if overrides.keys() - (set(ScenarioConfig.model_fields) - {"version", "status", "route_id"}):
+        if overrides.keys() - (set(ScenarioConfig.model_fields) - SCENARIO_ONLY):
             raise ValueError("Неизвестное или неизменяемое поле сценария")
         values = self.model_dump()
         if "observation_mode" in overrides:
