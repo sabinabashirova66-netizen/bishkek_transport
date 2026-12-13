@@ -44,6 +44,7 @@ jobs:
           docker compose stop api db
           docker compose up --no-build --wait db api
           python -m scripts.a8_smoke check-a8 "$RUNNER_TEMP/a8-before.json"
+      - run: python -m scripts.a9_smoke
       - if: failure()
         run: docker compose logs
       - if: always()

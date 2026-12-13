@@ -285,6 +285,7 @@ class ComparisonCreate(BaseModel):
 
 
 class Comparison(BaseModel):
+    run_mode: Literal["manual", "automatic"] = "manual"
     id: str
     scenario_id: str
     seed: int
@@ -297,6 +298,29 @@ class Comparison(BaseModel):
 class Health(BaseModel):
     status: Literal["ok", "degraded"]
     database: Literal["ok", "unavailable"]
+
+
+class ExperimentCreate(BaseModel):
+    scenario_id: str
+    seed: int
+    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict, json_schema_extra=override_schema())
+
+
+class ExperimentRun(BaseModel):
+    run_id: str
+    policy: Policy
+    status: RunStatus
+    simulation_seconds: int
+    duration_seconds: int
+
+
+class ExperimentGroup(BaseModel):
+    id: str
+    inputs: ExperimentCreate
+    manifest_hash: str
+    status: Literal["created", "running", "completed", "failed"]
+    runs: list[ExperimentRun]
+    comparison: Comparison | None
 
 
 class ApiError(BaseModel):

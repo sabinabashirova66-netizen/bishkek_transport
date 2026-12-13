@@ -8,7 +8,7 @@ from hashlib import sha256
 import json
 import logging
 from threading import Lock
-from typing import Any
+from typing import Any, Literal, overload
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -22,6 +22,7 @@ from apps.api.models import (
     ComparisonRecord, ComparisonRunRecord, RouteRecord, RunEventRecord, RunMetricsRecord, RunRecord, ScenarioRecord,
 )
 from apps.api.observations import Observations
+from apps.api.policy import PolicyExecutor
 from apps.api.route_geometry import RouteGeometry
 from apps.api.scenario_config import ScenarioConfig
 from apps.api.recommender import Fleet, OperatingLimits, recommend
@@ -68,6 +69,8 @@ class _LiveRun:
             manifest_hash=sha256(f'{self.simulation.manifest_hash}:{params["input_hash"]}'.encode()).hexdigest(),
             overrides=params["overrides"], observation_mode=config.observation_mode,
             fare_miss_rate=config.fare_miss_rate,
+            run_mode="automatic" if record.run_mode == "automatic" else "manual",
+            executed_policy=Policy(record.executed_policy) if record.executed_policy else None,
         )
         self.transition(RunStatus.created)
 
@@ -112,7 +115,31 @@ class _LiveRun:
         if self.simulation.second == DURATION:
             self.simulation.finish_commands()
             self.transition(RunStatus.completed)
-        self.recommendations()
+        options = self.recommendations()
+        if self.record.run_mode == "automatic":
+            self.policy_step(options)
+
+    def policy_step(self, options: RecommendationList) -> None:
+        second = self.simulation.second
+        policy = self.record.policy
+        actor = f"policy:{policy.value}"
+        action, reason = PolicyExecutor.choose(policy, options.items)
+        if self.record.status == RunStatus.completed:
+            action, reason = None, "Прогон завершён"
+        decision_id = None
+        if action:
+            body = DecisionCreate(recommendation_id=action.id, choice="accept", actor=actor, reason=reason)
+            try:
+                decision = self.dispatch.decide(second, f"{actor}:{second}", body, self.simulation.schedule_command)
+                decision_id = decision.id
+            except HTTPException as exc:
+                if exc.status_code != 409:
+                    raise
+                reason = str(exc.detail)
+        self.observations.event(second, "POLICY_STEP", {
+            "actor": actor, "decision_id": decision_id, "reason": reason,
+            "action": action.kind if decision_id and action else None,
+        })
 
     def control(self, body: ControlRequest) -> None:
         status = TRANSITIONS.get((self.record.status, body.action))
@@ -181,7 +208,7 @@ class RunService:
             if len(self._cache) > 8:
                 self._cache.popitem(last=False)
 
-    def create(self, body: RunCreate, session: Session) -> Run:
+    def create(self, body: RunCreate, session: Session, *, automatic: bool = False) -> Run:
         scenario = session.get(ScenarioRecord, body.scenario_id)
         if scenario is None:
             raise HTTPException(404, "Сценарий не найден")
@@ -217,7 +244,8 @@ class RunService:
             status=RunStatus.created.value, created_at=datetime.now(UTC),
             model_version="a8-v1" if config.observation_mode != "door" else MODEL_VERSION,
             config_version=f"{config.version[:40]}-{digest[:24]}",
-            run_mode=body.run_mode,
+            run_mode="automatic" if automatic else body.run_mode,
+            executed_policy=body.policy.value if automatic else None,
             parameters={**inputs, "overrides": body.overrides, "operations": [], "input_hash": digest}, speed=1,
         )
         try:
@@ -227,8 +255,9 @@ class RunService:
         session.add(record)
         session.flush()
         persist(session, record, run, 0)
-        session.commit()
-        self._remember(run, 0)
+        if not automatic:
+            session.commit()
+            self._remember(run, 0)
         return run.record.model_copy()
 
     @contextmanager
@@ -258,8 +287,18 @@ class RunService:
         record.parameters = {**record.parameters, "operations": [*record.parameters["operations"], operation]}
         persist(session, record, run, after)
 
-    def advance(self, run_id: str, seconds: int, session: Session) -> Snapshot:
+    @overload
+    def advance(self, run_id: str, seconds: int, session: Session, *, automatic: Literal[False] = False) -> Snapshot: ...
+
+    @overload
+    def advance(self, run_id: str, seconds: int, session: Session, *, automatic: Literal[True]) -> None: ...
+
+    def advance(self, run_id: str, seconds: int, session: Session, *, automatic: bool = False) -> Snapshot | None:
         with self._locked_run(session, run_id) as (record, run):
+            if automatic != (run.record.run_mode == "automatic"):
+                raise HTTPException(409, "Автоматический прогон управляется экспериментом")
+            if automatic and run.record.status in TERMINAL:
+                return None
             after = run.observations.sequence
             try:
                 run.advance(seconds)
@@ -276,10 +315,12 @@ class RunService:
             if run.record.status == RunStatus.completed:
                 metrics = run.simulation.metrics(run_id, datetime.now(UTC), run.dispatch.rejection_count())
                 session.add(RunMetricsRecord(**metrics.model_dump()))
-            return run.snapshot()
+            return None if automatic else run.snapshot()
 
     def control(self, run_id: str, body: ControlRequest, session: Session) -> Run:
         with self._locked_run(session, run_id) as (record, run):
+            if run.record.run_mode == "automatic":
+                raise HTTPException(409, "Автоматический прогон управляется экспериментом")
             after = run.observations.sequence
             previous_speed = run.record.speed
             run.control(body)
@@ -288,21 +329,23 @@ class RunService:
             return run.record.model_copy()
 
     def snapshot(self, run_id: str, session: Session) -> Snapshot:
-        with self._locked_run(session, run_id) as (_, run):
-            return run.snapshot()
+        record = require_run(session, run_id)
+        with self._cache_lock:
+            cached = self._cache.get(run_id)
+            if cached and cached[0] == len(record.parameters["operations"]):
+                return cached[1].snapshot()
+        return _LiveRun.restore(record).snapshot()
 
     def recommendations(self, run_id: str, session: Session) -> RecommendationList:
-        with self._locked_run(session, run_id) as (record, run):
-            after = run.observations.sequence
-            result = run.recommendations()
-            if run.observations.sequence != after:
-                self._save(session, record, run, after, {"action": "recommendations"})
-            return result
+        record = require_run(session, run_id)
+        return _LiveRun.restore(record).recommendations()
 
     def decide(self, run_id: str, key: str, body: DecisionCreate, session: Session) -> Decision:
         if not key.strip() or len(key) > 200 or len(body.actor) > 200:
             raise HTTPException(422, "Проверьте ключ идемпотентности и имя диспетчера: максимум 200 символов")
         with self._locked_run(session, run_id) as (record, run):
+            if run.record.run_mode == "automatic":
+                raise HTTPException(409, "Решения автоматического прогона принимает политика")
             replay = run.dispatch.replay(key, body)
             if replay is not None:
                 return replay
@@ -326,7 +369,7 @@ class RunService:
             raise HTTPException(409, "Метрики доступны после завершения прогона")
         return RunMetrics.model_validate(row, from_attributes=True)
 
-    def comparison(self, body: ComparisonCreate, session: Session) -> Comparison:
+    def comparison(self, body: ComparisonCreate, session: Session, *, commit: bool = True) -> Comparison:
         if len(body.run_ids) != len(Policy) or len(set(body.run_ids)) != len(Policy):
             raise HTTPException(422, "Для сравнения нужны три разных прогона")
         runs = [require_run(session, run_id) for run_id in body.run_ids]
@@ -334,8 +377,8 @@ class RunService:
         first = runs[0]
         manifest = first.manifest_hash
         if not manifest or any(
-            (run.scenario_id, run.seed, run.manifest_hash, run.model_version)
-            != (first.scenario_id, first.seed, manifest, first.model_version) for run in runs
+            (run.scenario_id, run.seed, run.manifest_hash, run.model_version, run.run_mode)
+            != (first.scenario_id, first.seed, manifest, first.model_version, first.run_mode) for run in runs
         ):
             raise HTTPException(409, "Для сравнения должны совпадать сценарий, seed, manifest_hash и версия модели")
         if {run.policy for run in runs} != {policy.value for policy in Policy}:
@@ -349,7 +392,8 @@ class RunService:
         session.add_all(ComparisonRunRecord(comparison_id=row.id, run_id=run.id) for run in runs)
         result = Comparison(
             id=row.id, scenario_id=row.scenario_id, seed=row.seed, manifest_hash=manifest,
-            comparable=True, runs=results,
+            comparable=True, runs=results, run_mode="automatic" if first.run_mode == "automatic" else "manual",
         )
-        session.commit()
+        if commit:
+            session.commit()
         return result

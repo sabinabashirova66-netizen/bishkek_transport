@@ -15,16 +15,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 import yaml
 
-from apps.api import main, runs, seed
+from apps.api import integration_seed, main, runs, seed
 from apps.api.database import create_database_engine
 from apps.api.estimator import Estimator, GpsReading, StopReading
 from apps.api.models import ComparisonRunRecord, DecisionRecord, RunMetricsRecord, ScenarioRecord
 from apps.api.network_import import Corridor, import_corridor
 from apps.api.runs import RunService
-from apps.api.schemas import Comparison, EventPage, Policy, Run, RunEvent, RunMetrics, Snapshot
+from apps.api.schemas import Comparison, EventPage, ExperimentCreate, Policy, Run, RunEvent, RunMetrics, Snapshot
+from apps.api.experiment_groups import create_group
 from contracts.a8.draft import MeasurementDTO, RunDTO
 
 RUNS = "/api/v1/runs"
+GROUPS = "/api/v1/experiment-groups"
 
 
 @pytest.fixture
@@ -52,6 +54,63 @@ def create(client: TestClient, policy: Policy, scenario_id: str = seed.SCENARIO_
     })
     assert response.status_code == 201, response.text
     return Run.model_validate(response.json())
+
+
+@pytest.mark.parametrize("scenario,policy,kind", [
+    ("a7-headway", "HEADWAY", "HOLD"), ("a7-overload", "CAPACITY_AWARE", "DISPATCH_RESERVE"),
+])
+def test_experiment_triplet_and_resume(client, monkeypatch, scenario, policy, kind):
+    monkeypatch.setattr(integration_seed, "SessionLocal", main.SessionLocal)
+    integration_seed.main()
+    payload = {"scenario_id": scenario, "seed": 42}
+    with main.SessionLocal() as session:
+        initial = create_group(session, main.run_service, "trial", ExperimentCreate(**payload))
+        run_id = initial.runs[0].run_id
+        main.run_service.advance(run_id, 60, session, automatic=True)
+    monkeypatch.setattr(main, "run_service", RunService())
+    path = f"{GROUPS}/{initial.id}"
+    before = client.get(path).json()
+    assert before["runs"][0]["simulation_seconds"] == 60
+    assert client.get(path).json() == before
+    assert client.post(f"{RUNS}/{run_id}/advance", json={"simulation_seconds": 60}).status_code == 409
+    assert client.post(path + "/resume").status_code == 202
+    result = client.get(path).json()
+    assert result["status"] == "completed"
+    assert result["comparison"]["run_mode"] == "automatic"
+    assert client.post(GROUPS, json=payload, headers={"Idempotency-Key": "trial"}).json() == result
+    assert client.post(GROUPS, json={**payload, "seed": 43}, headers={"Idempotency-Key": "trial"}).status_code == 409
+    for item in result["runs"]:
+        events = []
+        cursor = 0
+        while cursor is not None:
+            page = client.get(f"{RUNS}/{item['run_id']}/events?limit=500&after={cursor}").json()
+            events.extend(page["items"])
+            cursor = page["next_after"]
+        steps = [e for e in events if e["kind"] == "POLICY_STEP"]
+        assert len(steps) == 120
+        assert all(e["payload"]["reason"] for e in steps)
+        decisions = [e["payload"] for e in events if e["kind"] == "DECISION_RECORDED"]
+        assert all(d["actor"] == "policy:" + item["policy"] for d in decisions)
+        if item["policy"] == "FIXED":
+            assert not decisions
+        if item["policy"] == policy:
+            chosen = {d["decision_id"] for d in decisions if d["kind"] == kind}
+            assert any(e["kind"] == "DECISION_EXECUTION" and e["payload"]["decision_id"] in chosen
+                       and e["payload"]["execution_status"] == "applied" for e in events)
+        if scenario == "a7-overload":
+            assert not any(d["kind"] == "HOLD" for d in decisions)
+        assert sum(d["kind"] == "DISPATCH_RESERVE" for d in decisions) <= 1
+    if scenario == "a7-headway":
+        repeat = client.post(GROUPS, json=payload, headers={"Idempotency-Key": "independent"}).json()
+        other = client.get(f"{GROUPS}/{repeat['id']}").json()
+        assert other["manifest_hash"] == result["manifest_hash"]
+        assert other["runs"][0]["run_id"] != result["runs"][0]["run_id"]
+
+        def comparable(result):
+            return [{key: val for key, val in row.items() if key not in ("run_id", "completed_at")}
+                    for row in result["comparison"]["runs"]]
+
+        assert comparable(other) == comparable(result)
 
 
 @pytest.mark.parametrize("mode,failure,rate,coverage", [
