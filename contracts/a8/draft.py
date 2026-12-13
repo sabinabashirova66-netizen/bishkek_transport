@@ -1,64 +1,27 @@
-"""Review-only A8 DTOs. This module is never imported by the running API."""
+"""Additional consistency checks on A8 examples and real API responses."""
 
-from typing import Literal, Self
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, model_validator
 
 from apps.api.scenario_config import ScenarioConfig
-from apps.api.schemas import Policy, Run, RunCreate, Scenario, StopMeasurement
-
-Mode = Literal["door", "fare_complete", "fare_partial", "sensor_failure"]
+from apps.api.schemas import Observation, Run, RunCreate, StopMeasurement
 
 
 class Config(ScenarioConfig):
-    observation_mode: Mode = "door"
-    fare_miss_rate: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
-
-    @model_validator(mode="after")
-    def validate_rate(self) -> Self:
-        if self.fare_miss_rate and self.observation_mode != "fare_partial":
-            raise ValueError("Пропуски задаются только для неполного карточного учёта")
-        return self
-
-    def apply(self, request: RunCreate) -> Self:
-        allowed = set(type(self).model_fields) - {"version", "status", "route_id"}
-        if request.overrides.keys() - allowed:
-            raise ValueError("Неизвестное или неизменяемое поле")
-        values = self.model_dump()
-        if "observation_mode" in request.overrides:
-            values["fare_miss_rate"] = 0
-        return type(self).model_validate({**values, **request.overrides})
+    def apply(self, request: RunCreate) -> ScenarioConfig:
+        return self.apply_overrides(request.overrides)
 
 
-class ScenarioDTO(Scenario):
-    defaults: Config
-
-
-class CreateDTO(RunCreate):
-    run_mode: Literal["manual"] = "manual"
+CreateDTO = RunCreate
 
 
 class RunDTO(Run):
-    run_mode: Literal["manual", "automatic"]
-    executed_policy: Policy | None
-    observation_mode: Mode
-    fare_miss_rate: float = Field(ge=0, le=1)
-
     @model_validator(mode="after")
     def check_policy(self) -> Self:
         if self.executed_policy != (self.policy if self.run_mode == "automatic" else None):
             raise ValueError("Режим и исполненная политика не согласованы")
         return self
-
-
-class Observation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    primary_source: Literal["door_counters", "fare", "none"]
-    coverage: Literal["complete", "partial", "unavailable"]
-    agreement: Literal["consistent", "conflict", "not_checked"]
-    fare_entries: int | None = Field(ge=0)
-    fare_exits: int | None = Field(ge=0)
-    reason: str | None
 
 
 class MeasurementDTO(StopMeasurement):

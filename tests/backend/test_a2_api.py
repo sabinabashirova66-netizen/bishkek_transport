@@ -22,6 +22,7 @@ from apps.api.models import ComparisonRunRecord, DecisionRecord, RunMetricsRecor
 from apps.api.network_import import Corridor, import_corridor
 from apps.api.runs import RunService
 from apps.api.schemas import Comparison, EventPage, Policy, Run, RunEvent, RunMetrics, Snapshot
+from contracts.a8.draft import MeasurementDTO, RunDTO
 
 RUNS = "/api/v1/runs"
 
@@ -51,6 +52,66 @@ def create(client: TestClient, policy: Policy, scenario_id: str = seed.SCENARIO_
     })
     assert response.status_code == 201, response.text
     return Run.model_validate(response.json())
+
+
+@pytest.mark.parametrize("mode,failure,rate,coverage", [
+    ("door", False, 0, "complete"), ("fare_complete", True, 0, "complete"),
+    ("fare_partial", True, 0.3, "partial"), ("fare_partial", False, 0.3, "complete"),
+    ("sensor_failure", False, 0, "unavailable"),
+])
+def test_a8_modes_and_replay(client, monkeypatch, mode, failure, rate, coverage):
+    body = {"scenario_id": seed.SCENARIO_ID, "seed": 42, "policy": "HEADWAY", "overrides": {
+        "observation_mode": mode, "fare_miss_rate": rate, "door_counter_failure": failure,
+    }}
+    response = client.post(RUNS, json=body)
+    assert response.status_code == 201, response.text
+    run = response.json()
+    RunDTO.model_validate(run)
+    assert run["run_mode"] == "manual" and run["executed_policy"] is None
+    assert run["observation_mode"] == mode
+    other = client.post(RUNS, json={**body, "policy": "FIXED"}).json()
+    assert run["manifest_hash"] == other["manifest_hash"]
+    path = RUNS + "/" + run["id"]
+    snapshot = client.post(path + "/advance", json={"simulation_seconds": 1800}).json()
+    assert snapshot["measurements"] and any(v["position"] for v in snapshot["vehicles"])
+    loads = {}
+    for row in snapshot["measurements"]:
+        MeasurementDTO.model_validate(row)
+        info = row["observation"]
+        assert info["coverage"] == coverage
+        if coverage == "complete":
+            key = row["trip_id"]
+            loads[key] = loads.get(key, 0) - row["alightings"]["value"] + row["boardings"]["value"]
+            assert 0 <= loads[key] == row["load_after"]["value"] <= 70
+            if mode == "fare_complete":
+                assert info["fare_entries"] == row["boardings"]["value"]
+                assert info["fare_exits"] == row["alightings"]["value"]
+            if mode == "fare_partial":
+                assert info["primary_source"] == "door_counters"
+                assert info["fare_entries"] <= row["boardings"]["value"]
+        else:
+            assert row["load_after"]["value"] is None and snapshot["data_quality"] == "low"
+            assert row["boardings"]["value"] is None
+            assert row["boardings"]["lower"] == info["fare_entries"]
+    events = client.get(path + "/events?limit=500").json()
+    assert any(e["kind"] == "ENTRY" for e in events["items"]) == mode.startswith("fare")
+    wire = json.dumps([snapshot, events, run])
+    assert not any(word in wire for word in ("session", "card_id", "passenger_id", "event_id", "phone"))
+    monkeypatch.setattr(main, "run_service", RunService())
+    assert client.get(path + "/snapshot").json() == snapshot
+
+
+def test_a8_invalid_modes_and_manifest(client):
+    body = {"scenario_id": seed.SCENARIO_ID, "seed": 42, "policy": "FIXED"}
+    assert client.post(RUNS, json={**body, "run_mode": "automatic"}).status_code == 422
+    for bad in ({"fare_miss_rate": 0.5}, {"observation_mode": "unknown"},
+                {"observation_mode": "fare_partial", "fare_miss_rate": 1.1}):
+        assert client.post(RUNS, json={**body, "overrides": bad}).status_code == 422
+    hashes = {client.post(RUNS, json={**body, "overrides": overrides}).json()["manifest_hash"]
+              for overrides in ({}, {"observation_mode": "fare_complete"},
+                                {"observation_mode": "fare_partial", "fare_miss_rate": 0.1},
+                                {"observation_mode": "fare_partial", "fare_miss_rate": 0.2})}
+    assert len(hashes) == 4
 
 
 def test_run_lifecycle_and_public_json(client: TestClient) -> None:

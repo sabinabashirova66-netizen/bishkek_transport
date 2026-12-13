@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 
 from apps.api.schemas import (
-    Alert, Confidence, DataValue, DemandEstimate, Position, StopMeasurement, ValueStatus, VehicleState,
+    Alert, Confidence, DataValue, DemandEstimate, Observation, Position, StopMeasurement, ValueStatus, VehicleState,
 )
 
 START = datetime(2026, 12, 5, 1, tzinfo=UTC)
@@ -181,7 +181,12 @@ class Estimator:
             # Retain a verified arrival even when the interval preceding it was unavailable.
             headway.observed_at = at
 
+        observation = (Observation(primary_source="door_counters", coverage="complete")
+                       if load.value is not None else
+                       Observation(primary_source="none", coverage="unavailable",
+                                   reason="Нет достоверного баланса дверных счётчиков"))
         measurement = StopMeasurement(
+            observation=observation,
             vehicle_id=reading.vehicle_id, trip_id=reading.trip_id, stop_id=reading.stop_id,
             arrival_at=at, boardings=boarded, alightings=alighted, load_after=load, headway_minutes=headway,
         )
@@ -282,6 +287,10 @@ class Estimator:
     def quality(self, vehicles: list[VehicleState], now: datetime) -> Confidence:
         active = [vehicle for vehicle in vehicles if vehicle.trip_id is not None]
         recent = [item for item in self._measurements if now - WINDOW < item.arrival_at <= now]
+        if recent and all(item.load_after.value is None for item in recent):
+            return Confidence.low
+        if any(item.observation and item.observation.agreement == "conflict" for item in recent):
+            return Confidence.low
         checks = [flag for vehicle in active for flag in (vehicle.position is not None, vehicle.load.value is not None)]
         checks.extend(flag for item in recent for flag in (
             item.load_after.value is not None, item.headway_minutes.value is not None,

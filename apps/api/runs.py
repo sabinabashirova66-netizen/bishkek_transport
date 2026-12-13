@@ -12,7 +12,6 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -34,7 +33,7 @@ from apps.api.simulation import DURATION, Simulation
 
 logger = logging.getLogger(__name__)
 MODEL_VERSION = "a6-v1"
-SUPPORTED_MODELS = {MODEL_VERSION, "a5-v1"}
+SUPPORTED_MODELS = {MODEL_VERSION, "a5-v1", "a8-v1"}
 TERMINAL = {RunStatus.completed, RunStatus.failed}
 TRANSITIONS = {
     (RunStatus.created, "run"): RunStatus.running,
@@ -67,7 +66,8 @@ class _LiveRun:
             status=RunStatus.created, created_at=record.created_at, simulation_time=timestamp(0),
             model_version=record.model_version, config_version=record.config_version,
             manifest_hash=sha256(f'{self.simulation.manifest_hash}:{params["input_hash"]}'.encode()).hexdigest(),
-            overrides=params["overrides"],
+            overrides=params["overrides"], observation_mode=config.observation_mode,
+            fare_miss_rate=config.fare_miss_rate,
         )
         self.transition(RunStatus.created)
 
@@ -187,12 +187,9 @@ class RunService:
             raise HTTPException(404, "Сценарий не найден")
         if not -(2**63) <= body.seed < 2**63:
             raise HTTPException(422, "Seed должен быть целым 64-битным числом")
-        allowed = set(ScenarioConfig.model_fields) - {"status", "version", "route_id"}
-        if body.overrides.keys() - allowed:
-            raise HTTPException(422, "Неизвестный или неизменяемый параметр сценария")
         try:
-            config = ScenarioConfig.model_validate({**scenario.config, **body.overrides})
-        except ValidationError as exc:
+            config = ScenarioConfig.model_validate(scenario.config).apply_overrides(body.overrides)
+        except ValueError as exc:
             raise HTTPException(422, "Некорректные параметры сценария") from exc
         if (
             config.active_vehicles + config.reserve_vehicles > 100
@@ -218,7 +215,9 @@ class RunService:
         record = RunRecord(
             id=str(uuid4()), scenario_id=body.scenario_id, policy=body.policy.value, seed=body.seed,
             status=RunStatus.created.value, created_at=datetime.now(UTC),
-            model_version=MODEL_VERSION, config_version=f"{config.version[:40]}-{digest[:24]}",
+            model_version="a8-v1" if config.observation_mode != "door" else MODEL_VERSION,
+            config_version=f"{config.version[:40]}-{digest[:24]}",
+            run_mode=body.run_mode,
             parameters={**inputs, "overrides": body.overrides, "operations": [], "input_hash": digest}, speed=1,
         )
         try:

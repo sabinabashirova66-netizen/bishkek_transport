@@ -22,7 +22,7 @@ from apps.api.schemas import (
 )
 
 app = FastAPI(
-    title="Ак-Жар · диспетчерская API", version="1.0.0",
+    title="Ак-Жар · диспетчерская API", version="1.1.0",
     responses={422: {"model": ApiError, "description": "Ошибка проверки запроса"}},
 )
 run_service = RunService()

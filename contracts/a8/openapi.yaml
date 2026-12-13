@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
   title: Ак-Жар · диспетчерская API
-  version: 1.1.0-draft
-  description: Проект A8 для согласования. Сервер A7 не изменён.
+  version: 1.1.0
+  description: A8. Ручные прогоны, наблюдения, решения и сравнения. При неполной регистрации без дверных счётчиков lower задаёт
+    нижнюю границу потока. Время передаётся в UTC, интерфейс показывает Asia/Bishkek. Скрытая очередь и пассажиры симулятора
+    отсутствуют в оперативных DTO.
 paths:
   /api/v1/health:
     get:
@@ -989,6 +991,53 @@ components:
       - approved_turnbacks
       - attribution
       title: Network
+    Observation:
+      properties:
+        primary_source:
+          type: string
+          enum:
+          - door_counters
+          - fare
+          - none
+          title: Primary Source
+        coverage:
+          type: string
+          enum:
+          - complete
+          - partial
+          - unavailable
+          title: Coverage
+        agreement:
+          type: string
+          enum:
+          - consistent
+          - conflict
+          - not_checked
+          title: Agreement
+          default: not_checked
+        fare_entries:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Fare Entries
+        fare_exits:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Fare Exits
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - primary_source
+      - coverage
+      title: Observation
     Policy:
       type: string
       enum:
@@ -1142,72 +1191,128 @@ components:
       title: RouteStop
     Run:
       properties:
-        id:
-          title: Id
-          type: string
-        scenario_id:
-          title: Scenario Id
-          type: string
-        policy:
-          $ref: '#/components/schemas/Policy'
-        seed:
-          title: Seed
-          type: integer
-        status:
-          $ref: '#/components/schemas/RunStatus'
-        created_at:
-          format: date-time
-          title: Created At
-          type: string
-        simulation_time:
-          anyOf:
-          - format: date-time
-            type: string
-          - type: 'null'
-          default: null
-          title: Simulation Time
-        model_version:
-          title: Model Version
-          type: string
-        config_version:
-          title: Config Version
-          type: string
-        manifest_hash:
-          anyOf:
-          - type: string
-          - type: 'null'
-          default: null
-          title: Manifest Hash
-        overrides:
-          $ref: '#/components/schemas/RunOverrides'
-        speed:
-          default: 1
-          exclusiveMinimum: 0.0
-          title: Speed
-          type: number
         run_mode:
+          type: string
           enum:
           - manual
           - automatic
           title: Run Mode
-          type: string
+          default: manual
         executed_policy:
           anyOf:
           - $ref: '#/components/schemas/Policy'
           - type: 'null'
         observation_mode:
+          type: string
           enum:
           - door
           - fare_complete
           - fare_partial
           - sensor_failure
           title: Observation Mode
-          type: string
+          default: door
         fare_miss_rate:
+          type: number
           maximum: 1.0
           minimum: 0.0
           title: Fare Miss Rate
+          default: 0
+        id:
+          type: string
+          title: Id
+        scenario_id:
+          type: string
+          title: Scenario Id
+        policy:
+          $ref: '#/components/schemas/Policy'
+        seed:
+          type: integer
+          title: Seed
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        simulation_time:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Simulation Time
+        model_version:
+          type: string
+          title: Model Version
+        config_version:
+          type: string
+          title: Config Version
+        manifest_hash:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Manifest Hash
+        overrides:
+          properties:
+            capacity:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Capacity
+            demand_passengers_per_hour:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Demand Passengers Per Hour
+            cycle_minutes:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Cycle Minutes
+            active_vehicles:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Active Vehicles
+            reserve_vehicles:
+              type: integer
+              minimum: 0.0
+              title: Reserve Vehicles
+            planning_load_ratio:
+              type: number
+              maximum: 1.0
+              exclusiveMinimum: 0.0
+              title: Planning Load Ratio
+            traffic_jitter_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Traffic Jitter Seconds
+            alternating_delay_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Alternating Delay Seconds
+            door_counter_failure:
+              type: boolean
+              title: Door Counter Failure
+            observation_mode:
+              type: string
+              enum:
+              - door
+              - fare_complete
+              - fare_partial
+              - sensor_failure
+              title: Observation Mode
+            fare_miss_rate:
+              type: number
+              maximum: 1.0
+              minimum: 0.0
+              title: Fare Miss Rate
+          additionalProperties: false
+          type: object
+          title: Overrides
+        speed:
           type: number
+          exclusiveMinimum: 0.0
+          title: Speed
+          default: 1
+      type: object
       required:
       - id
       - scenario_id
@@ -1217,34 +1322,83 @@ components:
       - created_at
       - model_version
       - config_version
-      - run_mode
-      - executed_policy
-      - observation_mode
-      - fare_miss_rate
       title: Run
-      type: object
     RunCreate:
       properties:
+        run_mode:
+          const: manual
+          title: Run Mode
+          default: manual
         scenario_id:
-          title: Scenario Id
           type: string
+          title: Scenario Id
         policy:
           $ref: '#/components/schemas/Policy'
         seed:
-          title: Seed
           type: integer
+          title: Seed
         overrides:
-          $ref: '#/components/schemas/RunOverrides'
-        run_mode:
-          const: manual
-          default: manual
-          title: Run Mode
+          properties:
+            capacity:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Capacity
+            demand_passengers_per_hour:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Demand Passengers Per Hour
+            cycle_minutes:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Cycle Minutes
+            active_vehicles:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Active Vehicles
+            reserve_vehicles:
+              type: integer
+              minimum: 0.0
+              title: Reserve Vehicles
+            planning_load_ratio:
+              type: number
+              maximum: 1.0
+              exclusiveMinimum: 0.0
+              title: Planning Load Ratio
+            traffic_jitter_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Traffic Jitter Seconds
+            alternating_delay_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Alternating Delay Seconds
+            door_counter_failure:
+              type: boolean
+              title: Door Counter Failure
+            observation_mode:
+              type: string
+              enum:
+              - door
+              - fare_complete
+              - fare_partial
+              - sensor_failure
+              title: Observation Mode
+            fare_miss_rate:
+              type: number
+              maximum: 1.0
+              minimum: 0.0
+              title: Fare Miss Rate
+          additionalProperties: false
+          type: object
+          title: Overrides
+      type: object
       required:
       - scenario_id
       - policy
       - seed
       title: RunCreate
-      type: object
     RunEvent:
       properties:
         sequence:
@@ -1333,45 +1487,45 @@ components:
       title: RunStatus
     Scenario:
       properties:
+        defaults:
+          $ref: '#/components/schemas/ScenarioConfig'
         id:
+          type: string
           title: Id
-          type: string
         title:
+          type: string
           title: Title
-          type: string
         description:
+          type: string
           title: Description
-          type: string
         route_id:
-          title: Route Id
           type: string
+          title: Route Id
         time_zone:
           const: Asia/Bishkek
-          default: Asia/Bishkek
           title: Time Zone
+          default: Asia/Bishkek
         config_version:
-          title: Config Version
           type: string
+          title: Config Version
         illustrative:
-          default: true
-          title: Illustrative
           type: boolean
+          title: Illustrative
+          default: true
         parameter_labels:
           additionalProperties:
             type: string
-          title: Parameter Labels
           type: object
-        defaults:
-          $ref: '#/components/schemas/Config'
+          title: Parameter Labels
+      type: object
       required:
+      - defaults
       - id
       - title
       - description
       - route_id
       - config_version
-      - defaults
       title: Scenario
-      type: object
     ScenarioCatalog:
       properties:
         items:
@@ -1383,6 +1537,90 @@ components:
       required:
       - items
       title: ScenarioCatalog
+    ScenarioConfig:
+      properties:
+        status:
+          const: illustrative
+          title: Status
+        version:
+          type: string
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          title: Version
+        route_id:
+          type: string
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          title: Route Id
+        capacity:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Capacity
+        demand_passengers_per_hour:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Demand Passengers Per Hour
+        cycle_minutes:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Cycle Minutes
+        active_vehicles:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Active Vehicles
+        reserve_vehicles:
+          type: integer
+          minimum: 0.0
+          title: Reserve Vehicles
+        planning_load_ratio:
+          type: number
+          maximum: 1.0
+          exclusiveMinimum: 0.0
+          title: Planning Load Ratio
+        traffic_jitter_seconds:
+          type: integer
+          maximum: 600.0
+          minimum: 0.0
+          title: Traffic Jitter Seconds
+          default: 90
+        alternating_delay_seconds:
+          type: integer
+          maximum: 600.0
+          minimum: 0.0
+          title: Alternating Delay Seconds
+          default: 0
+        door_counter_failure:
+          type: boolean
+          title: Door Counter Failure
+          default: false
+        observation_mode:
+          type: string
+          enum:
+          - door
+          - fare_complete
+          - fare_partial
+          - sensor_failure
+          title: Observation Mode
+          default: door
+        fare_miss_rate:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Fare Miss Rate
+          default: 0
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - version
+      - route_id
+      - capacity
+      - demand_passengers_per_hour
+      - cycle_minutes
+      - active_vehicles
+      - reserve_vehicles
+      - planning_load_ratio
+      title: ScenarioConfig
     Snapshot:
       properties:
         run_id:
@@ -1456,21 +1694,24 @@ components:
       - provenance
       title: Stop
     StopMeasurement:
-      additionalProperties: false
       properties:
+        observation:
+          anyOf:
+          - $ref: '#/components/schemas/Observation'
+          - type: 'null'
         vehicle_id:
+          type: string
           title: Vehicle Id
-          type: string
         trip_id:
+          type: string
           title: Trip Id
-          type: string
         stop_id:
-          title: Stop Id
           type: string
+          title: Stop Id
         arrival_at:
+          type: string
           format: date-time
           title: Arrival At
-          type: string
         boardings:
           $ref: '#/components/schemas/DataValue'
         alightings:
@@ -1479,8 +1720,7 @@ components:
           $ref: '#/components/schemas/DataValue'
         headway_minutes:
           $ref: '#/components/schemas/DataValue'
-        observation:
-          $ref: '#/components/schemas/Observation'
+      type: object
       required:
       - vehicle_id
       - trip_id
@@ -1490,9 +1730,7 @@ components:
       - alightings
       - load_after
       - headway_minutes
-      - observation
       title: StopMeasurement
-      type: object
       examples:
       - vehicle_id: bus-01
         trip_id: trip-01
@@ -1732,195 +1970,6 @@ components:
       - load
       - capacity
       title: VehicleState
-    Config:
-      additionalProperties: false
-      properties:
-        status:
-          const: illustrative
-          title: Status
-        version:
-          maxLength: 80
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          title: Version
-          type: string
-        route_id:
-          maxLength: 80
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          title: Route Id
-          type: string
-        capacity:
-          exclusiveMinimum: 0
-          title: Capacity
-          type: integer
-        demand_passengers_per_hour:
-          exclusiveMinimum: 0
-          title: Demand Passengers Per Hour
-          type: integer
-        cycle_minutes:
-          exclusiveMinimum: 0
-          title: Cycle Minutes
-          type: integer
-        active_vehicles:
-          exclusiveMinimum: 0
-          title: Active Vehicles
-          type: integer
-        reserve_vehicles:
-          minimum: 0
-          title: Reserve Vehicles
-          type: integer
-        planning_load_ratio:
-          exclusiveMinimum: 0.0
-          maximum: 1.0
-          title: Planning Load Ratio
-          type: number
-        traffic_jitter_seconds:
-          default: 90
-          maximum: 600
-          minimum: 0
-          title: Traffic Jitter Seconds
-          type: integer
-        alternating_delay_seconds:
-          default: 0
-          maximum: 600
-          minimum: 0
-          title: Alternating Delay Seconds
-          type: integer
-        door_counter_failure:
-          default: false
-          title: Door Counter Failure
-          type: boolean
-        observation_mode:
-          default: door
-          enum:
-          - door
-          - fare_complete
-          - fare_partial
-          - sensor_failure
-          title: Observation Mode
-          type: string
-        fare_miss_rate:
-          default: 0
-          maximum: 1.0
-          minimum: 0.0
-          title: Fare Miss Rate
-          type: number
-      required:
-      - status
-      - version
-      - route_id
-      - capacity
-      - demand_passengers_per_hour
-      - cycle_minutes
-      - active_vehicles
-      - reserve_vehicles
-      - planning_load_ratio
-      title: Config
-      type: object
-    Observation:
-      additionalProperties: false
-      properties:
-        primary_source:
-          enum:
-          - door_counters
-          - fare
-          - none
-          title: Primary Source
-          type: string
-        coverage:
-          enum:
-          - complete
-          - partial
-          - unavailable
-          title: Coverage
-          type: string
-        agreement:
-          enum:
-          - consistent
-          - conflict
-          - not_checked
-          title: Agreement
-          type: string
-        fare_entries:
-          anyOf:
-          - minimum: 0
-            type: integer
-          - type: 'null'
-          title: Fare Entries
-        fare_exits:
-          anyOf:
-          - minimum: 0
-            type: integer
-          - type: 'null'
-          title: Fare Exits
-        reason:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Reason
-      required:
-      - primary_source
-      - coverage
-      - agreement
-      - fare_entries
-      - fare_exits
-      - reason
-      title: Observation
-      type: object
-    RunOverrides:
-      type: object
-      properties:
-        capacity:
-          exclusiveMinimum: 0
-          title: Capacity
-          type: integer
-        demand_passengers_per_hour:
-          exclusiveMinimum: 0
-          title: Demand Passengers Per Hour
-          type: integer
-        cycle_minutes:
-          exclusiveMinimum: 0
-          title: Cycle Minutes
-          type: integer
-        active_vehicles:
-          exclusiveMinimum: 0
-          title: Active Vehicles
-          type: integer
-        reserve_vehicles:
-          minimum: 0
-          title: Reserve Vehicles
-          type: integer
-        planning_load_ratio:
-          exclusiveMinimum: 0.0
-          maximum: 1.0
-          title: Planning Load Ratio
-          type: number
-        traffic_jitter_seconds:
-          maximum: 600
-          minimum: 0
-          title: Traffic Jitter Seconds
-          type: integer
-        alternating_delay_seconds:
-          maximum: 600
-          minimum: 0
-          title: Alternating Delay Seconds
-          type: integer
-        door_counter_failure:
-          title: Door Counter Failure
-          type: boolean
-        observation_mode:
-          enum:
-          - door
-          - fare_complete
-          - fare_partial
-          - sensor_failure
-          title: Observation Mode
-          type: string
-        fare_miss_rate:
-          maximum: 1.0
-          minimum: 0.0
-          title: Fare Miss Rate
-          type: number
-      additionalProperties: false
 x-contract-rules:
   sse: id — монотонный sequence; Last-Event-ID продолжает после него; после разрыва допустим snapshot/polling
   idempotency: POST decisions требует Idempotency-Key; повтор с тем же ключом возвращает прежний результат

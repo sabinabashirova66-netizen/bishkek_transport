@@ -115,6 +115,6 @@ def read_scenarios(session: Session) -> ScenarioCatalog:
         items.append(Scenario(
             id=record.id, title=record.title, description=record.description,
             route_id=config.route_id, config_version=config.version,
-            illustrative=True, parameter_labels=config.parameter_labels(),
+            illustrative=True, parameter_labels=config.parameter_labels(), defaults=config,
         ))
     return ScenarioCatalog(items=items)

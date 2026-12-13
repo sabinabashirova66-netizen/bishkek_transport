@@ -123,6 +123,8 @@ class ScenarioRecord(Base):
 
 
 class RunRecord(Base):
+    run_mode: Mapped[str] = mapped_column(String(16), server_default="manual")
+    executed_policy: Mapped[str | None] = mapped_column(String(32))
     __tablename__ = "runs"
     __table_args__ = (
         CheckConstraint("policy IN ('FIXED', 'HEADWAY', 'CAPACITY_AWARE')", name="ck_runs_policy"),

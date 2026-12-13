@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Ак-Жар · диспетчерская API
-  version: 1.0.0
-  description: Контракт v1 для параллельной работы. В S0 реализован только health; остальные операции возвращают 501 до сессий
-    A1–A5. Время передаётся в UTC, интерфейс показывает Asia/Bishkek. Скрытая очередь и пассажиры симулятора отсутствуют в
-    оперативных DTO.
+  version: 1.1.0
+  description: A8. Ручные прогоны, наблюдения, решения и сравнения. При неполной регистрации без дверных счётчиков lower задаёт
+    нижнюю границу потока. Время передаётся в UTC, интерфейс показывает Asia/Bishkek. Скрытая очередь и пассажиры симулятора
+    отсутствуют в оперативных DTO.
 paths:
   /api/v1/health:
     get:
@@ -959,6 +959,53 @@ components:
       - approved_turnbacks
       - attribution
       title: Network
+    Observation:
+      properties:
+        primary_source:
+          type: string
+          enum:
+          - door_counters
+          - fare
+          - none
+          title: Primary Source
+        coverage:
+          type: string
+          enum:
+          - complete
+          - partial
+          - unavailable
+          title: Coverage
+        agreement:
+          type: string
+          enum:
+          - consistent
+          - conflict
+          - not_checked
+          title: Agreement
+          default: not_checked
+        fare_entries:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Fare Entries
+        fare_exits:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Fare Exits
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - primary_source
+      - coverage
+      title: Observation
     Policy:
       type: string
       enum:
@@ -1112,6 +1159,32 @@ components:
       title: RouteStop
     Run:
       properties:
+        run_mode:
+          type: string
+          enum:
+          - manual
+          - automatic
+          title: Run Mode
+          default: manual
+        executed_policy:
+          anyOf:
+          - $ref: '#/components/schemas/Policy'
+          - type: 'null'
+        observation_mode:
+          type: string
+          enum:
+          - door
+          - fare_complete
+          - fare_partial
+          - sensor_failure
+          title: Observation Mode
+          default: door
+        fare_miss_rate:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Fare Miss Rate
+          default: 0
         id:
           type: string
           title: Id
@@ -1147,12 +1220,59 @@ components:
           - type: 'null'
           title: Manifest Hash
         overrides:
-          additionalProperties:
-            anyOf:
-            - type: number
-            - type: integer
-            - type: string
-            - type: boolean
+          properties:
+            capacity:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Capacity
+            demand_passengers_per_hour:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Demand Passengers Per Hour
+            cycle_minutes:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Cycle Minutes
+            active_vehicles:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Active Vehicles
+            reserve_vehicles:
+              type: integer
+              minimum: 0.0
+              title: Reserve Vehicles
+            planning_load_ratio:
+              type: number
+              maximum: 1.0
+              exclusiveMinimum: 0.0
+              title: Planning Load Ratio
+            traffic_jitter_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Traffic Jitter Seconds
+            alternating_delay_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Alternating Delay Seconds
+            door_counter_failure:
+              type: boolean
+              title: Door Counter Failure
+            observation_mode:
+              type: string
+              enum:
+              - door
+              - fare_complete
+              - fare_partial
+              - sensor_failure
+              title: Observation Mode
+            fare_miss_rate:
+              type: number
+              maximum: 1.0
+              minimum: 0.0
+              title: Fare Miss Rate
+          additionalProperties: false
           type: object
           title: Overrides
         speed:
@@ -1173,6 +1293,10 @@ components:
       title: Run
     RunCreate:
       properties:
+        run_mode:
+          const: manual
+          title: Run Mode
+          default: manual
         scenario_id:
           type: string
           title: Scenario Id
@@ -1182,12 +1306,59 @@ components:
           type: integer
           title: Seed
         overrides:
-          additionalProperties:
-            anyOf:
-            - type: number
-            - type: integer
-            - type: string
-            - type: boolean
+          properties:
+            capacity:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Capacity
+            demand_passengers_per_hour:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Demand Passengers Per Hour
+            cycle_minutes:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Cycle Minutes
+            active_vehicles:
+              type: integer
+              exclusiveMinimum: 0.0
+              title: Active Vehicles
+            reserve_vehicles:
+              type: integer
+              minimum: 0.0
+              title: Reserve Vehicles
+            planning_load_ratio:
+              type: number
+              maximum: 1.0
+              exclusiveMinimum: 0.0
+              title: Planning Load Ratio
+            traffic_jitter_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Traffic Jitter Seconds
+            alternating_delay_seconds:
+              type: integer
+              maximum: 600.0
+              minimum: 0.0
+              title: Alternating Delay Seconds
+            door_counter_failure:
+              type: boolean
+              title: Door Counter Failure
+            observation_mode:
+              type: string
+              enum:
+              - door
+              - fare_complete
+              - fare_partial
+              - sensor_failure
+              title: Observation Mode
+            fare_miss_rate:
+              type: number
+              maximum: 1.0
+              minimum: 0.0
+              title: Fare Miss Rate
+          additionalProperties: false
           type: object
           title: Overrides
       type: object
@@ -1284,6 +1455,8 @@ components:
       title: RunStatus
     Scenario:
       properties:
+        defaults:
+          $ref: '#/components/schemas/ScenarioConfig'
         id:
           type: string
           title: Id
@@ -1314,6 +1487,7 @@ components:
           title: Parameter Labels
       type: object
       required:
+      - defaults
       - id
       - title
       - description
@@ -1331,6 +1505,90 @@ components:
       required:
       - items
       title: ScenarioCatalog
+    ScenarioConfig:
+      properties:
+        status:
+          const: illustrative
+          title: Status
+        version:
+          type: string
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          title: Version
+        route_id:
+          type: string
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          title: Route Id
+        capacity:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Capacity
+        demand_passengers_per_hour:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Demand Passengers Per Hour
+        cycle_minutes:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Cycle Minutes
+        active_vehicles:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Active Vehicles
+        reserve_vehicles:
+          type: integer
+          minimum: 0.0
+          title: Reserve Vehicles
+        planning_load_ratio:
+          type: number
+          maximum: 1.0
+          exclusiveMinimum: 0.0
+          title: Planning Load Ratio
+        traffic_jitter_seconds:
+          type: integer
+          maximum: 600.0
+          minimum: 0.0
+          title: Traffic Jitter Seconds
+          default: 90
+        alternating_delay_seconds:
+          type: integer
+          maximum: 600.0
+          minimum: 0.0
+          title: Alternating Delay Seconds
+          default: 0
+        door_counter_failure:
+          type: boolean
+          title: Door Counter Failure
+          default: false
+        observation_mode:
+          type: string
+          enum:
+          - door
+          - fare_complete
+          - fare_partial
+          - sensor_failure
+          title: Observation Mode
+          default: door
+        fare_miss_rate:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Fare Miss Rate
+          default: 0
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - version
+      - route_id
+      - capacity
+      - demand_passengers_per_hour
+      - cycle_minutes
+      - active_vehicles
+      - reserve_vehicles
+      - planning_load_ratio
+      title: ScenarioConfig
     Snapshot:
       properties:
         run_id:
@@ -1405,6 +1663,10 @@ components:
       title: Stop
     StopMeasurement:
       properties:
+        observation:
+          anyOf:
+          - $ref: '#/components/schemas/Observation'
+          - type: 'null'
         vehicle_id:
           type: string
           title: Vehicle Id
