@@ -77,7 +77,7 @@ class _LiveRun:
 
     def transition(self, status: RunStatus) -> None:
         self.record.status = status
-        payload = {"status": status.value}
+        payload: dict[str, str | int | float | None] = {"status": status.value}
         if status == RunStatus.created and self.record.run_mode == "automatic" and self.record.manifest_hash:
             payload["manifest_hash"] = self.record.manifest_hash
         self.observations.event(self.simulation.second, "RUN_STATUS", payload)
@@ -245,7 +245,7 @@ class RunService:
             }) from exc
         except ValueError as exc:
             raise HTTPException(422, "Некорректные параметры сценария") from exc
-        field_errors = {}
+        field_errors: dict[str, str] = {}
         if config.active_vehicles + config.reserve_vehicles > 100:
             fleet_error = "На линии и в резерве может быть не более 100 автобусов суммарно."
             field_errors.update(active_vehicles=fleet_error, reserve_vehicles=fleet_error)
