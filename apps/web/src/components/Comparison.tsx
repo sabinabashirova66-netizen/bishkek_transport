@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { ApiClient, ApiClientError } from '../api/client'
+import { ExperimentJournal } from './ExperimentJournal'
 import type { Comparison as Result, Policy, Run, RunMetrics } from '../api/types'
 
 export const policies: Policy[] = ['FIXED', 'HEADWAY', 'CAPACITY_AWARE']
@@ -34,7 +35,7 @@ export function Comparison({ api, runs, online }: { api: ApiClient; runs: Run[];
   const [selected, setSelected] = useState<Partial<Record<Policy, string>>>({})
   const [response, setResponse] = useState<{ key: string; result?: Result; error?: string }>()
   const [busy, setBusy] = useState(false)
-  const completed = runs.filter((run) => run.status === 'completed')
+  const completed = runs.filter((run) => run.status === 'completed' && run.run_mode !== 'automatic')
   const options = policies.map((policy) => completed.filter((run) => run.policy === policy))
   const ids = options.map((entries, index) => selected[policies[index]] ?? entries[0]?.id ?? '')
   const chosen = ids.map((id) => completed.find((run) => run.id === id)).filter((run) => run !== undefined)
@@ -57,18 +58,8 @@ export function Comparison({ api, runs, online }: { api: ApiClient; runs: Run[];
     }
   }
 
-  function download() {
-    if (!result) return
-    const url = URL.createObjectURL(new Blob([JSON.stringify(result)], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `comparison-${result.id}.json`
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-
   return <section className="analysis-workspace comparison-workspace" aria-labelledby="comparison-title">
-    <h2 id="comparison-title">Сравнение завершённых прогонов</h2>
+    <h2 id="comparison-title">Сравнение решений диспетчера</h2>
     <form className="run-fields" onSubmit={compare}>
       {options.map((entries, index) => <label key={policies[index]}>{policyLabels[policies[index]]}
         <select value={ids[index]} disabled={busy || !entries.length} onChange={(event) => setSelected({ ...selected, [policies[index]]: event.target.value })}>
@@ -78,24 +69,47 @@ export function Comparison({ api, runs, online }: { api: ApiClient; runs: Run[];
       </label>)}
       <button className="button primary" disabled={!online || busy || Boolean(warning) || chosen.length !== policies.length}>Сравнить</button>
     </form>
-    {chosen.length < policies.length && <p>Завершите по одному прогону каждой политики.</p>}
+    {chosen.length < policies.length && <p>Для сравнения завершённых прогонов нужен один ручной прогон каждой политики.</p>}
     {warning && <p role="status">{warning}</p>}
     {busy && <p role="status">Получаем показатели с сервера…</p>}
     {current?.error && <p role="alert">{current.error}</p>}
-    {result && <>
-      <p>Сценарий {result.scenario_id} · seed {result.seed} · хеш внешних событий <code>{result.manifest_hash}</code></p>
-      {result.warning && <p role="status">{result.warning}</p>}
-      {result.comparable ? <div className="comparison-table" role="region" aria-labelledby="comparison-caption" tabIndex={0}><table>
-        <caption id="comparison-caption">Итоговые показатели сервера</caption>
-        <thead><tr><th scope="col">Показатель</th>{policies.map((policy) => <th key={policy} scope="col">{policyLabels[policy]}</th>)}</tr></thead>
-        <tbody>{metrics.map(([field, label]) => <tr key={field}><th scope="row">{label}</th>
-          {ids.map((id) => {
-            const value = result.runs.find((run) => run.run_id === id)?.[field]
-            return <td key={id}>{typeof value !== 'number' ? '—' : format.format(field === 'missed_first_boarding_ratio' ? value * 100 : value)}</td>
-          })}
-        </tr>)}</tbody>
-      </table></div> : !result.warning && <p role="status">Сервер отклонил сопоставимость выбранных прогонов.</p>}
-      <button className="button secondary" type="button" onClick={download}>Скачать сравнение JSON</button>
-    </>}
+    {result && <ComparisonResult result={result} runIds={Object.fromEntries(chosen.map((run) => [run.policy, run.id]))} />}
+    {result?.comparable && chosen.map((run) => <ExperimentJournal key={run.id} api={api} runId={run.id} policyLabel={policyLabels[run.policy]} />)}
   </section>
+}
+
+export function downloadComparison(file: Blob, id: string) {
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `comparison-${id}.json`
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function ComparisonResult({ result, runIds, download, downloadDisabled }: {
+  result: Result
+  runIds: Partial<Record<Policy, string>>
+  download?: () => void
+  downloadDisabled?: boolean
+}) {
+  const captionId = useId()
+
+  return <>
+    <p>Сценарий {result.scenario_id} · seed {result.seed} · хеш внешних событий <code>{result.manifest_hash}</code></p>
+    {result.warning && <p role="status">{result.warning}</p>}
+    {result.comparable ? <div className="comparison-table" role="region" aria-labelledby={captionId} tabIndex={0}><table>
+      <caption id={captionId}>Итоговые показатели сервера</caption>
+      <thead><tr><th scope="col">Показатель</th>{policies.map((policy) => <th key={policy} scope="col">{policyLabels[policy]}</th>)}</tr></thead>
+      <tbody>{metrics.map(([field, label]) => <tr key={field}><th scope="row">{label}</th>
+        {policies.map((policy) => {
+          const id = runIds[policy]
+          const value = result.runs.find((run) => run.run_id === id)?.[field]
+          return <td key={policy}>{typeof value !== 'number' ? '—' : format.format(field === 'missed_first_boarding_ratio' ? value * 100 : value)}</td>
+        })}
+      </tr>)}</tbody>
+    </table></div> : !result.warning && <p role="status">Сервер отклонил сопоставимость выбранных прогонов.</p>}
+    <button className="button secondary" type="button" disabled={downloadDisabled}
+      onClick={download ?? (() => downloadComparison(new Blob([JSON.stringify(result)], { type: 'application/json' }), result.id))}>Скачать сравнение JSON</button>
+  </>
 }

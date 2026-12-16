@@ -16,7 +16,7 @@ from apps.api.catalog import read_network, read_scenarios
 from apps.api.database import SessionLocal, engine
 from apps.api.experiment_groups import create_group, describe, execute_group
 from apps.api.run_catalog import page
-from apps.api.runs import TERMINAL, RunService, require_run
+from apps.api.runs import TERMINAL, RunInputError, RunService, require_run
 from apps.api.schemas import (
     AdvanceRequest, ApiError, Comparison, ComparisonCreate, ControlRequest,
     Decision, DecisionCreate, DemandEstimate, EventPage, ExperimentCreate, ExperimentGroup, Health, Network,
@@ -44,7 +44,10 @@ async def http_error(_request, exc: StarletteHTTPException) -> JSONResponse:  # 
         message = {404: "Маршрут API не найден", 405: "Метод API недоступен"}.get(exc.status_code, message)
     return JSONResponse(
         status_code=exc.status_code,
-        content=ApiError(code=str(exc.status_code), message=message).model_dump(),
+        content=ApiError(
+            code=str(exc.status_code), message=message,
+            details={"field_errors": exc.field_errors} if isinstance(exc, RunInputError) else None,
+        ).model_dump(),
         headers=exc.headers,
     )
 
@@ -95,6 +98,18 @@ def list_runs(scenario_id: str | None = None, status: RunStatus | None = None,
               after: str | None = None, limit: int = Query(default=20, ge=1, le=100)) -> RunPage:
     with SessionLocal() as session:
         return page(session, scenario_id=scenario_id, status=status, run_mode=run_mode, after=after, limit=limit)
+
+
+@app.get("/api/v1/runs/{run_id}", response_model=Run, responses=ERRORS, tags=["runs"])
+def read_run(run_id: str) -> Run:
+    with SessionLocal() as session:
+        record = require_run(session, run_id)
+        config = record.parameters["config"]
+        return Run.model_validate(record, from_attributes=True).model_copy(update={
+            "overrides": record.parameters["overrides"],
+            "observation_mode": config.get("observation_mode", "door"),
+            "fare_miss_rate": config.get("fare_miss_rate", 0),
+        })
 
 
 @app.get("/api/v1/runs/{run_id}/demand-estimates", responses=ERRORS, tags=["runs"])

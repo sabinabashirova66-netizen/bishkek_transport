@@ -1,4 +1,4 @@
-// Типы перенесены из зафиксированного contracts/openapi.yaml версии 1.0.0.
+// Типы API диспетчерской, включая параметры и наблюдения A8.
 export type Confidence = 'high' | 'medium' | 'low' | 'insufficient_data'
 export type ValueStatus = 'measured' | 'estimated' | 'unavailable'
 export type Policy = 'FIXED' | 'HEADWAY' | 'CAPACITY_AWARE'
@@ -10,16 +10,48 @@ export interface Stop { id: string; name: string; position: Position; provenance
 export interface RouteStop { stop_id: string; sequence: number }
 export interface Route { id: string; name: string; direction_id: string; stop_sequence: RouteStop[]; geometry?: Record<string, unknown> | null; provenance: 'verified' | 'scenario' }
 export interface Network { version: string; stops: Stop[]; routes: Route[]; road_segments?: Record<string, unknown> | null; approved_turnbacks: string[]; attribution: string }
-export interface Scenario { id: string; title: string; description: string; route_id: string; time_zone?: 'Asia/Bishkek'; config_version: string; illustrative?: boolean; parameter_labels?: Record<string, string> }
+export type ObservationMode = 'door' | 'fare_complete' | 'fare_partial' | 'sensor_failure'
+export interface RunSettings {
+  demand_passengers_per_hour: number
+  capacity: number
+  active_vehicles: number
+  reserve_vehicles: number
+  observation_mode: ObservationMode
+  fare_miss_rate: number
+  door_counter_failure: boolean
+}
+export interface Observation {
+  primary_source: 'door_counters' | 'fare' | 'none'
+  coverage: 'complete' | 'partial' | 'unavailable'
+  agreement: 'consistent' | 'conflict' | 'not_checked'
+  fare_entries?: number | null
+  fare_exits?: number | null
+  reason?: string | null
+}
+export interface Scenario { id: string; title: string; description: string; route_id: string; time_zone?: 'Asia/Bishkek'; config_version: string; illustrative?: boolean; parameter_labels?: Record<string, string>; defaults?: RunSettings }
 export interface ScenarioCatalog { items: Scenario[] }
 export interface DataValue { value?: number | null; unit: string; status: ValueStatus; confidence: Confidence; source?: string | null; observed_at?: string | null; lower?: number | null; upper?: number | null; censored?: boolean }
 export interface VehicleState { vehicle_id: string; trip_id?: string | null; position?: Position | null; position_quality: Confidence; load: DataValue; capacity: number; next_stop_id?: string | null }
-export interface StopMeasurement { vehicle_id: string; trip_id: string; stop_id: string; arrival_at: string; boardings: DataValue; alightings: DataValue; load_after: DataValue; headway_minutes: DataValue }
+export interface StopMeasurement { vehicle_id: string; trip_id: string; stop_id: string; arrival_at: string; boardings: DataValue; alightings: DataValue; load_after: DataValue; headway_minutes: DataValue; observation?: Observation | null }
 export interface DemandEstimate { stop_id: string; direction_id: string; window_start: string; window_end: string; passengers_per_hour: DataValue; sample_count: number; basis: string }
 export interface Alert { id: string; kind: 'HEADWAY_IRREGULARITY' | 'CAPACITY_RISK' | 'DATA_QUALITY'; severity: 'info' | 'warning' | 'critical'; message: string; evidence_ids: string[] }
 export interface Snapshot { run_id: string; sequence: number; status: RunStatus; simulation_time: string; vehicles: VehicleState[]; measurements: StopMeasurement[]; estimates: DemandEstimate[]; alerts: Alert[]; data_quality: Confidence }
-export interface RunCreate { scenario_id: string; policy: Policy; seed: number; overrides?: Record<string, string | number | boolean> }
-export interface Run extends RunCreate { id: string; status: RunStatus; created_at: string; simulation_time?: string | null; model_version: string; config_version: string; manifest_hash?: string | null; speed?: number }
+export interface RunCreate { scenario_id: string; policy: Policy; seed: number; run_mode?: 'manual'; overrides?: Record<string, string | number | boolean> }
+export interface Run extends Omit<RunCreate, 'run_mode'> { run_mode?: 'manual' | 'automatic'; observation_mode?: ObservationMode; fare_miss_rate?: number; id: string; status: RunStatus; created_at: string; simulation_time?: string | null; model_version: string; config_version: string; manifest_hash?: string | null; speed?: number }
+export type RunMode = 'manual' | 'automatic'
+export interface RunFilters { scenario_id?: string; status?: RunStatus; run_mode?: RunMode }
+export interface CatalogRun {
+  id: string
+  scenario_id: string
+  policy: Policy
+  seed: number
+  status: RunStatus
+  run_mode: RunMode
+  created_at: string
+  manifest_hash: string | null
+  experiment_group_id: string | null
+}
+export interface RunPage { items: CatalogRun[]; next_after: string | null }
 export interface AdvanceRequest { simulation_seconds: number }
 export interface ControlRequest { action: 'run' | 'pause' | 'resume'; speed?: number | null }
 export interface Forecast { headway_minutes?: DataValue | null; load_ratio?: DataValue | null; capacity_risk?: DataValue | null; in_vehicle_delay_minutes?: DataValue | null }
@@ -31,4 +63,15 @@ export interface RunEvent { sequence: number; run_id: string; occurred_at: strin
 export interface EventPage { items: RunEvent[]; next_after?: number | null }
 export interface RunMetrics { run_id: string; completed_at: string; mean_wait_minutes: number; p90_wait_minutes: number; missed_first_boarding_ratio: number; passenger_wait_minutes: number; overloaded_trip_count: number; mean_headway_minutes: number; p95_headway_minutes: number; bus_hours: number; decision_rejection_count: number }
 export interface ComparisonCreate { run_ids: string[] }
-export interface Comparison { id: string; scenario_id: string; seed: number; manifest_hash: string; comparable: boolean; runs: RunMetrics[]; warning?: string | null }
+export interface Comparison { run_mode?: 'manual' | 'automatic'; id: string; scenario_id: string; seed: number; manifest_hash: string; comparable: boolean; runs: RunMetrics[]; warning?: string | null }
+
+export type ExperimentCreate = Pick<RunCreate, 'scenario_id' | 'seed' | 'overrides'>
+export interface ExperimentRun { run_id: string; policy: Policy; status: RunStatus; simulation_seconds: number; duration_seconds: number }
+export interface ExperimentGroup {
+  id: string
+  inputs: ExperimentCreate
+  manifest_hash: string
+  status: 'created' | 'running' | 'completed' | 'failed'
+  runs: ExperimentRun[]
+  comparison: Comparison | null
+}

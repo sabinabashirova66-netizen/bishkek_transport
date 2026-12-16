@@ -219,7 +219,7 @@ main { max-width:1600px; margin:0 auto; padding:0 clamp(20px,4vw,56px) 24px; }
 .filters.run-controls { grid-template-columns:minmax(0,1fr); }
 @media (min-width:1100px) {
   .filters.run-controls { grid-template-columns:minmax(0,3fr) minmax(16rem,1fr); }
-  .run-controls > .run-fields:last-child:not(form) { grid-column:1/-1; }
+  .run-controls > :is(div.run-fields, .saved-run-settings) { grid-column:1/-1; }
 }
 .run-fields { display:flex; align-items:end; flex-wrap:wrap; gap:.65rem; min-width:0; }
 .run-fields label { display:grid; grid-template-columns:minmax(0,1fr); gap:.25rem; min-width:0; max-width:100%; font-size:.875rem; }
@@ -235,7 +235,28 @@ main { max-width:1600px; margin:0 auto; padding:0 clamp(20px,4vw,56px) 24px; }
 .comparison-table th,.comparison-table td { text-align:left; border-bottom:1px solid var(--line); padding:.7rem; }
 .comparison-table thead th { white-space:nowrap; }
 .comparison-table td { font-variant-numeric:tabular-nums; }
+.run-catalog-table td,.run-catalog-table th { vertical-align:top; }
+.run-catalog-table th code { display:block; margin-top:.35rem; font-weight:normal; }
+.run-catalog-table .button { white-space:nowrap; }
+.catalog-pages { align-items:center; }
 @media (max-width:480px) {
   .decision-run-form { flex-wrap:wrap; }
   .decision-run-form label,.run-fields label:has(select),.run-fields label:has(input:not([type="number"])) { flex-basis:100%; }
 }
+
+.run-fields .run-checkbox { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }
+.run-fields .run-checkbox input { width:auto; min-height:0; }
+.run-fields label:has(.run-field-error) { max-width:min(100%, 20rem); }
+.run-field-error { color:#a7352d; overflow-wrap:anywhere; }
+.run-fields [aria-invalid="true"] { border-color:#a7352d; }
+.saved-run-settings { display:flex; flex-wrap:wrap; gap:.5rem 1.2rem; margin:0; font-size:.875rem; }
+.saved-run-settings dt { color:#566365; }
+.saved-run-settings dd { margin:0; font-weight:600; }
+.observation-note { display:grid; gap:.2rem; margin-top:.4rem; }
+.experiment-progress { display:grid; gap:.75rem; margin:0; padding:0; list-style:none; }
+.experiment-progress > li { display:grid; gap:.35rem; padding:.75rem; border:1px solid var(--line); border-radius:8px; }
+.experiment-progress label { display:grid; gap:.35rem; font-weight:600; }
+.experiment-progress progress { width:100%; accent-color:var(--teal); }
+.experiment-journal summary { cursor:pointer; font-weight:600; }
+.experiment-journal ul { margin:.35rem 0 0; padding-inline-start:1.25rem; }
+.experiment-journal li + li { margin-top:.5rem; }

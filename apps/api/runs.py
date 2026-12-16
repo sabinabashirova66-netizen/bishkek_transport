@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from uuid import uuid4
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -76,7 +77,10 @@ class _LiveRun:
 
     def transition(self, status: RunStatus) -> None:
         self.record.status = status
-        self.observations.event(self.simulation.second, "RUN_STATUS", {"status": status.value})
+        payload = {"status": status.value}
+        if status == RunStatus.created and self.record.run_mode == "automatic" and self.record.manifest_hash:
+            payload["manifest_hash"] = self.record.manifest_hash
+        self.observations.event(self.simulation.second, "RUN_STATUS", payload)
 
     def recommendations(self) -> RecommendationList:
         second = self.simulation.second
@@ -187,6 +191,12 @@ def require_run(session: Session, run_id: str) -> RunRecord:
     return record
 
 
+class RunInputError(HTTPException):
+    def __init__(self, field_errors: dict[str, str]) -> None:
+        super().__init__(422, "Некорректные параметры сценария")
+        self.field_errors = field_errors
+
+
 def persist(session: Session, record: RunRecord, run: _LiveRun, after: int) -> None:
     record.status = run.record.status.value
     record.simulation_time = run.record.simulation_time
@@ -215,17 +225,36 @@ class RunService:
         if scenario is None:
             raise HTTPException(404, "Сценарий не найден")
         if not -(2**63) <= body.seed < 2**63:
-            raise HTTPException(422, "Seed должен быть целым 64-битным числом")
+            raise RunInputError({"seed": "Seed должен быть целым 64-битным числом."})
         try:
             config = ScenarioConfig.model_validate(scenario.config).apply_overrides(body.overrides)
+        except ValidationError as exc:
+            messages = {
+                "greater_than": "Введите число больше нуля.",
+                "greater_than_equal": "Введите неотрицательное число.",
+                "less_than_equal": "Значение превышает допустимый максимум.",
+                "int_type": "Введите целое число.",
+                "float_type": "Введите число.",
+                "bool_type": "Выберите состояние счётчиков.",
+                "literal_error": "Выберите источник из списка.",
+            }
+            raise RunInputError({
+                str(error["loc"][0]) if error["loc"] else "fare_miss_rate":
+                    messages.get(error["type"], str(error.get("ctx", {}).get("error", "Проверьте значение.")))
+                for error in exc.errors()
+            }) from exc
         except ValueError as exc:
             raise HTTPException(422, "Некорректные параметры сценария") from exc
-        if (
-            config.active_vehicles + config.reserve_vehicles > 100
-            or config.demand_passengers_per_hour > 20_000
-            or config.cycle_minutes > 1440
-        ):
-            raise HTTPException(422, "Параметры превышают пределы демонстрационного прогона")
+        field_errors = {}
+        if config.active_vehicles + config.reserve_vehicles > 100:
+            fleet_error = "На линии и в резерве может быть не более 100 автобусов суммарно."
+            field_errors.update(active_vehicles=fleet_error, reserve_vehicles=fleet_error)
+        if config.demand_passengers_per_hour > 20_000:
+            field_errors["demand_passengers_per_hour"] = "Спрос должен быть не больше 20 000 чел./ч."
+        if config.cycle_minutes > 1440:
+            field_errors["cycle_minutes"] = "Время оборота должно быть не больше 1440 минут."
+        if field_errors:
+            raise RunInputError(field_errors)
         route_record = session.get(RouteRecord, config.route_id)
         network = read_network(session, route_record.network_id) if route_record else None
         route = next((route for route in network.routes if route.id == config.route_id), None) if network else None

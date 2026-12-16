@@ -3,6 +3,7 @@ import maplibregl, { type MapGeoJSONFeature } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { Snapshot } from '../api/types'
 import { numeric } from '../data/analysis'
+import { qualityLabels, sourceLabel } from '../data/observations'
 
 type Coordinate = [number, number]
 type FeatureCollection = { type: 'FeatureCollection'; features: Array<{ type: 'Feature'; id?: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }> }
@@ -245,7 +246,9 @@ export function LiveMap({ onSelection, demo, snapshot }: {
       const loadClass = ratio === null ? 'unknown' : ratio >= 90 ? 'critical' : ratio >= 80 ? 'warning' : ''
       element.className = `bus-marker ${loadClass}`
       element.textContent = ratio === null ? '—' : `${ratio}%`
-      element.setAttribute('aria-label', `Автобус ${id}, ${load === null || capacity <= 0 ? 'загрузка неизвестна' : `${load} из ${capacity} пасс.`}`)
+      const description = `Автобус ${id}, ${ratio === null ? 'Нет данных' : `${load} из ${capacity} пасс.`}`
+      element.setAttribute('aria-label', description)
+      element.title = `${description} · ${sourceLabel(vehicle.load.source)} · Качество: ${qualityLabels[vehicle.load.confidence]}`
       marker.setLngLat([position.longitude, position.latitude])
     }
     for (const [id, marker] of markers) {
@@ -265,7 +268,7 @@ export function LiveMap({ onSelection, demo, snapshot }: {
       <span>Учебный коридор Ак-Жар — ул. Ибраимова</span>
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© Участники OpenStreetMap · ODbL</a>
       {(snapshot || import.meta.env.DEV && demo) && <div className="map-legend" aria-label="Легенда загрузки">
-        <span>Загрузка автобуса</span><span><i />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />от 90%</span><span>— нет измерения</span>
+        <span>Загрузка автобуса</span><span><i />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />от 90%</span><span>— Нет данных</span>
       </div>}
     </div>
   </>

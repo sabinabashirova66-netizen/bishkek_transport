@@ -81,10 +81,10 @@ export function decisionHistory(events: RunEvent[], receipts: Decision[]) {
   return [...decisions.values()].sort((a, b) => Date.parse(b.decided_at) - Date.parse(a.decided_at))
 }
 
-export async function readDecisionJournal(api: DecisionsApi, runId: string, after = 0) {
+export async function readDecisionJournal(api: DecisionsApi, runId: string, after = 0, limit = 100, signal?: AbortSignal) {
   const events: RunEvent[] = []
   for (;;) {
-    const page = await api.events(runId, after, 100)
+    const page = await api.events(runId, after, limit, signal)
     events.push(...page.items)
     if (page.next_after == null) return events
     if (page.next_after <= after || page.items.length === 0) {

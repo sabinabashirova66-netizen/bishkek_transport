@@ -193,6 +193,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+  /api/v1/runs/{run_id}:
+    get:
+      tags:
+      - runs
+      summary: Read Run
+      operationId: read_run_api_v1_runs__run_id__get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
   /api/v1/runs/{run_id}/demand-estimates:
     get:
       tags:

@@ -107,12 +107,16 @@ def override_schema() -> dict[str, Any]:
     }}
 
 
+# Preserve booleans as JSON booleans when serializing overrides.
+OverrideValue = bool | int | float | str
+
+
 class RunCreate(BaseModel):
     run_mode: Literal["manual"] = "manual"
     scenario_id: str
     policy: Policy
     seed: int
-    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict, json_schema_extra=override_schema())
+    overrides: dict[str, OverrideValue] = Field(default_factory=dict, json_schema_extra=override_schema())
 
 
 class Run(BaseModel):
@@ -132,7 +136,7 @@ class Run(BaseModel):
     model_version: str
     config_version: str
     manifest_hash: str | None = None
-    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict, json_schema_extra=override_schema())
+    overrides: dict[str, OverrideValue] = Field(default_factory=dict, json_schema_extra=override_schema())
     speed: float = Field(default=1, gt=0)
 
 
@@ -303,7 +307,7 @@ class Health(BaseModel):
 class ExperimentCreate(BaseModel):
     scenario_id: str
     seed: int
-    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict, json_schema_extra=override_schema())
+    overrides: dict[str, OverrideValue] = Field(default_factory=dict, json_schema_extra=override_schema())
 
 
 class CatalogRun(BaseModel):

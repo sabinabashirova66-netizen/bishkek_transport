@@ -1,6 +1,7 @@
 """Run both automatic experiments against the local Compose API."""
 
 from argparse import ArgumentParser
+from hashlib import sha256
 import json
 from pathlib import Path
 import time
@@ -23,26 +24,30 @@ def public_only(value):
             public_only(item)
 
 
-def verify_result(group):
+def journal_hash(events):
+    return sha256(json.dumps(events, sort_keys=True).encode()).hexdigest()
+
+
+def verify_result(base, group):
     path = "/experiment-groups/" + group["id"]
-    result, headers = request(BASE, path + "/export")
+    result, headers = request(base, path + "/export")
     assert result == group["comparison"]
     assert headers["content-disposition"] == f'attachment; filename="comparison-{result["id"]}.json"'
     for metrics in result["runs"]:
-        assert request(BASE, f'/runs/{metrics["run_id"]}/metrics')[0] == metrics
+        assert request(base, f'/runs/{metrics["run_id"]}/metrics')[0] == metrics
     assert group["manifest_hash"] == result["manifest_hash"]
 
 
-def run_experiment(scenario, policy, kind, mode):
+def run_experiment(base, scenario, policy, kind, mode):
     payload = {"scenario_id": scenario, "seed": 42, "overrides": {
         "observation_mode": mode,
         "door_counter_failure": mode == "fare_complete",
     }}
     key = {"Idempotency-Key": str(uuid4())}
-    created, _ = request(BASE, "/experiment-groups", payload, 202, key)
+    created, _ = request(base, "/experiment-groups", payload, 202, key)
     path = "/experiment-groups/" + created["id"]
     for _ in range(240):
-        group, _ = request(BASE, path)
+        group, _ = request(base, path)
         assert group["status"] != "failed"
         if group["status"] == "completed":
             break
@@ -50,13 +55,14 @@ def run_experiment(scenario, policy, kind, mode):
     else:
         raise TimeoutError(scenario)
     assert group["comparison"]["run_mode"] == "automatic"
-    verify_result(group)
-    assert request(BASE, "/experiment-groups", payload, 202, key)[0] == group
+    verify_result(base, group)
+    assert request(base, "/experiment-groups", payload, 202, key)[0] == group
     fingerprints = {}
+    journals = {}
     source = "fare" if mode == "fare_complete" else "door_counters"
     for item in group["runs"]:
         run_path = "/runs/" + item["run_id"]
-        snapshot, _ = request(BASE, run_path + "/snapshot")
+        snapshot, _ = request(base, run_path + "/snapshot")
         assert snapshot["status"] == "completed" and snapshot["measurements"]
         public_only(snapshot)
         loads = {}
@@ -65,7 +71,8 @@ def run_experiment(scenario, policy, kind, mode):
             trip = row["trip_id"]
             loads[trip] = loads.get(trip, 0) - row["alightings"]["value"] + row["boardings"]["value"]
             assert loads[trip] == row["load_after"]["value"] and loads[trip] >= 0
-        events = list(journal_pages(BASE, run_path))
+        events = list(journal_pages(base, run_path))
+        journals[item["run_id"]] = journal_hash(events)
         public_only(events)
         steps = [e for e in events if e["kind"] == "POLICY_STEP"]
         assert len(steps) == 120 and all(e["payload"]["reason"] for e in steps)
@@ -80,26 +87,32 @@ def run_experiment(scenario, policy, kind, mode):
     metrics = [{k: v for k, v in row.items() if k not in ("run_id", "completed_at")}
                for row in group["comparison"]["runs"]]
     print(scenario, mode, group["id"], kind, flush=True)
-    return group, (metrics, fingerprints)
+    return {"group": group, "journals": journals}, (metrics, fingerprints)
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--save", type=Path)
     parser.add_argument("--verify", type=Path)
+    parser.add_argument("--base-url", default=BASE)
     parser.add_argument("--release", action="store_true", help="Verify both sources and repeat each card experiment")
     args = parser.parse_args()
     if args.verify:
-        for group in json.loads(args.verify.read_text(encoding="utf-8")):
-            assert request(BASE, "/experiment-groups/" + group["id"])[0] == group
-            verify_result(group)
+        for saved in json.loads(args.verify.read_text(encoding="utf-8")):
+            group = saved.get("group", saved)
+            assert request(args.base_url, "/experiment-groups/" + group["id"])[0] == group
+            verify_result(args.base_url, group)
+            if "journals" in saved:
+                assert saved["journals"].keys() == {item["run_id"] for item in group["runs"]}
+                for run_id, expected in saved["journals"].items():
+                    assert journal_hash(list(journal_pages(args.base_url, f"/runs/{run_id}"))) == expected, run_id
             scenario = group["inputs"]["scenario_id"]
             path = f"/runs?scenario_id={scenario}&status=completed&run_mode=automatic&limit=2"
             seen = set()
             cursor = None
             while True:
                 suffix = "&after=" + cursor if cursor else ""
-                page = request(BASE, path + suffix)[0]
+                page = request(args.base_url, path + suffix)[0]
                 for row in page["items"]:
                     if row["experiment_group_id"] == group["id"]:
                         assert row["manifest_hash"] == group["manifest_hash"]
@@ -109,16 +122,18 @@ def main():
                     break
             assert seen == {item["run_id"] for item in group["runs"]}
             print("Restored catalog, metrics and export:", group["id"], flush=True)
+            if "journals" in saved:
+                print("Restored full journals:", ", ".join(saved["journals"]), flush=True)
         return
     results = []
     for scenario, policy, kind in SCENARIOS:
-        group, _ = run_experiment(scenario, policy, kind, "door")
-        results.append(group)
+        saved, _ = run_experiment(args.base_url, scenario, policy, kind, "door")
+        results.append(saved)
         if args.release:
-            first, fingerprint = run_experiment(scenario, policy, kind, "fare_complete")
-            repeat, repeated = run_experiment(scenario, policy, kind, "fare_complete")
-            assert first["manifest_hash"] == repeat["manifest_hash"] != group["manifest_hash"]
-            assert first["id"] != repeat["id"] and fingerprint == repeated
+            first, fingerprint = run_experiment(args.base_url, scenario, policy, kind, "fare_complete")
+            repeat, repeated = run_experiment(args.base_url, scenario, policy, kind, "fare_complete")
+            assert first["group"]["manifest_hash"] == repeat["group"]["manifest_hash"] != saved["group"]["manifest_hash"]
+            assert first["group"]["id"] != repeat["group"]["id"] and fingerprint == repeated
             results.extend((first, repeat))
     if args.save:
         args.save.write_text(json.dumps(results), encoding="utf-8")

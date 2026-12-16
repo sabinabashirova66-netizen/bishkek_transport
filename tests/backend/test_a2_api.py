@@ -97,6 +97,10 @@ def test_experiment_triplet_and_resume(client, monkeypatch, scenario, policy, ki
             page = client.get(f"{RUNS}/{item['run_id']}/events?limit=500&after={cursor}").json()
             events.extend(page["items"])
             cursor = page["next_after"]
+        assert events[0]["kind"] == "RUN_STATUS"
+        assert events[0]["payload"] == {"status": "created", "manifest_hash": result["manifest_hash"]}
+        assert result["comparison"]["manifest_hash"] == result["manifest_hash"]
+        assert client.get(f"{RUNS}/{item['run_id']}").json()["manifest_hash"] == result["manifest_hash"]
         steps = [e for e in events if e["kind"] == "POLICY_STEP"]
         assert len(steps) == 120
         assert all(e["payload"]["reason"] for e in steps)
@@ -104,6 +108,8 @@ def test_experiment_triplet_and_resume(client, monkeypatch, scenario, policy, ki
         assert all(d["actor"] == "policy:" + item["policy"] for d in decisions)
         if item["policy"] == "FIXED":
             assert not decisions
+            assert all(step["payload"]["action"] is None for step in steps)
+            assert not any(event["kind"] == "DECISION_EXECUTION" for event in events)
         if item["policy"] == policy:
             chosen = {d["decision_id"] for d in decisions if d["kind"] == kind}
             assert any(e["kind"] == "DECISION_EXECUTION" and e["payload"]["decision_id"] in chosen

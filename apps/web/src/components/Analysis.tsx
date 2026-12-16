@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Confidence, DataValue, Network, Snapshot } from '../api/types'
+import type { DataValue, Network, Snapshot, StopMeasurement } from '../api/types'
+import { fareSummary, observationSummary, qualityLabels, sourceLabel } from '../data/observations'
 import { analysisData, fullTripSequences, numeric } from '../data/analysis'
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Bishkek' })
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const statusLabels = { measured: 'Измерено', estimated: 'Оценено', unavailable: 'Нет данных' }
-const qualityLabels: Record<Confidence, string> = { high: 'высокое', medium: 'среднее', low: 'низкое', insufficient_data: 'недостаточно данных' }
-const sources: Record<string, string> = { door_counters: 'Счётчики дверей', derived_from_counters: 'Расчёт по счётчикам дверей', GPS: 'GPS' }
 const censoredNote = 'места закончились; точное число ожидающих неизвестно'
 const format = (value: string) => Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : 'Не указано'
 const amount = (value: number) => numberFormat.format(value)
@@ -18,9 +17,9 @@ function Value({ metric, unit, arrival, max, striped }: { metric: DataValue; uni
   const upper = metric.upper
   return <div className="analysis-value">
     <details>
-      <summary><strong>{value === null ? '—' : `${amount(value)} ${unit}`}</strong> <span>{statusLabels[status]}</span></summary>
+      <summary><strong>{value === null ? statusLabels.unavailable : `${amount(value)} ${unit}`}</strong>{value !== null && <> <span>{statusLabels[status]}</span></>}</summary>
       <div className="value-details">
-        <div>Источник: {metric.source ? sources[metric.source] ?? metric.source : 'не указан'}</div>
+        <div>Источник: {sourceLabel(metric.source)}</div>
         <div>{metric.observed_at ? `Наблюдение: ${format(metric.observed_at)}` : 'Время наблюдения не указано'}</div>
         {!metric.observed_at && arrival && <div>Прибытие рейса: {format(arrival)}</div>}
         <div>Качество: {qualityLabels[metric.confidence]}</div>
@@ -30,6 +29,16 @@ function Value({ metric, unit, arrival, max, striped }: { metric: DataValue; uni
     {max !== undefined && <div className={`analysis-track${value === null ? ' missing' : ''}`} aria-hidden="true">
       {value !== null && <span className={striped || status === 'estimated' ? 'striped' : ''} style={{ width: `${Math.max(0, Math.min(100, value / max * 100))}%` }} />}
     </div>}
+  </div>
+}
+
+function ObservationNote({ row }: { row: StopMeasurement }) {
+  const observation = row.observation
+  if (!observation) return null
+  const fare = fareSummary(observation)
+  return <div className="observation-note">
+    <small>{observationSummary(observation, row.load_after)}</small>
+    {fare && <small>{fare}</small>}
   </div>
 }
 
@@ -83,6 +92,7 @@ export function AnalysisCharts({ snapshot, network }: { snapshot: Snapshot; netw
             <button type="button" className="analysis-point" aria-pressed={tripId === row.trip_id} onClick={() => setSelectedTrip(row.trip_id)}>{format(row.arrival_at)} · {row.trip_id}</button>
             <div className="analysis-series"><span>Вошли</span><Value metric={row.boardings} unit="пасс." arrival={row.arrival_at} max={boardScale} /></div>
             <div className="analysis-series"><span>Вышли</span><Value metric={row.alightings} unit="пасс." arrival={row.arrival_at} max={boardScale} striped /></div>
+            <ObservationNote row={row} />
             {row.boardings.censored && <p className="analysis-censored">{censoredNote}</p>}
           </article>)}
         </Chart>
@@ -96,6 +106,7 @@ export function AnalysisCharts({ snapshot, network }: { snapshot: Snapshot; netw
                 {next ? `${data.stopName(row.stop_id)} → ${data.stopName(next)}` : `После остановки «${data.stopName(row.stop_id)}»`}
               </button>
               <Value metric={row.load_after} unit="пасс." arrival={row.arrival_at} max={loadScale} />
+              <ObservationNote row={row} />
               {capacity !== undefined && <small>Вместимость · {amount(capacity)} пасс.</small>}
             </article>
           })}
