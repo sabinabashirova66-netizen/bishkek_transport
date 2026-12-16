@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.api.scenario_config import SCENARIO_ONLY, Mode, ScenarioConfig
+
 
 class Policy(str, Enum):
     FIXED = "FIXED"
@@ -82,6 +84,7 @@ class Network(BaseModel):
 
 
 class Scenario(BaseModel):
+    defaults: ScenarioConfig
     id: str
     title: str
     description: str
@@ -96,14 +99,27 @@ class ScenarioCatalog(BaseModel):
     items: list[Scenario]
 
 
+def override_schema() -> dict[str, Any]:
+    fields = ScenarioConfig.model_json_schema()["properties"]
+    return {"additionalProperties": False, "properties": {
+        name: {k: v for k, v in schema.items() if k != "default"}
+        for name, schema in fields.items() if name not in SCENARIO_ONLY
+    }}
+
+
 class RunCreate(BaseModel):
+    run_mode: Literal["manual"] = "manual"
     scenario_id: str
     policy: Policy
     seed: int
-    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict)
+    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict, json_schema_extra=override_schema())
 
 
 class Run(BaseModel):
+    run_mode: Literal["manual", "automatic"] = "manual"
+    executed_policy: Policy | None = None
+    observation_mode: Mode = "door"
+    fare_miss_rate: float = Field(default=0, ge=0, le=1)
     model_config = ConfigDict(protected_namespaces=())
 
     id: str
@@ -116,7 +132,7 @@ class Run(BaseModel):
     model_version: str
     config_version: str
     manifest_hash: str | None = None
-    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict)
+    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict, json_schema_extra=override_schema())
     speed: float = Field(default=1, gt=0)
 
 
@@ -139,7 +155,18 @@ class VehicleState(BaseModel):
     next_stop_id: str | None = None
 
 
+class Observation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    primary_source: Literal["door_counters", "fare", "none"]
+    coverage: Literal["complete", "partial", "unavailable"]
+    agreement: Literal["consistent", "conflict", "not_checked"] = "not_checked"
+    fare_entries: int | None = Field(default=None, ge=0)
+    fare_exits: int | None = Field(default=None, ge=0)
+    reason: str | None = None
+
+
 class StopMeasurement(BaseModel):
+    observation: Observation | None = None
     vehicle_id: str
     trip_id: str
     stop_id: str
@@ -258,6 +285,7 @@ class ComparisonCreate(BaseModel):
 
 
 class Comparison(BaseModel):
+    run_mode: Literal["manual", "automatic"] = "manual"
     id: str
     scenario_id: str
     seed: int
@@ -270,6 +298,47 @@ class Comparison(BaseModel):
 class Health(BaseModel):
     status: Literal["ok", "degraded"]
     database: Literal["ok", "unavailable"]
+
+
+class ExperimentCreate(BaseModel):
+    scenario_id: str
+    seed: int
+    overrides: dict[str, float | int | str | bool] = Field(default_factory=dict, json_schema_extra=override_schema())
+
+
+class CatalogRun(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    scenario_id: str
+    policy: Policy
+    seed: int
+    status: RunStatus
+    run_mode: Literal["manual", "automatic"]
+    created_at: datetime
+    manifest_hash: str | None
+    experiment_group_id: str | None
+
+
+class RunPage(BaseModel):
+    items: list[CatalogRun]
+    next_after: str | None
+
+
+class ExperimentRun(BaseModel):
+    run_id: str
+    policy: Policy
+    status: RunStatus
+    simulation_seconds: int
+    duration_seconds: int
+
+
+class ExperimentGroup(BaseModel):
+    id: str
+    inputs: ExperimentCreate
+    manifest_hash: str
+    status: Literal["created", "running", "completed", "failed"]
+    runs: list[ExperimentRun]
+    comparison: Comparison | None
 
 
 class ApiError(BaseModel):

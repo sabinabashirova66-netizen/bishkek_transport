@@ -1,7 +1,7 @@
 """Adapt aggregate sensor readings and publish the observed event log."""
 
 from apps.api.estimator import Estimator, GpsReading, StopReading, timestamp
-from apps.api.schemas import EventPage, RunEvent, StopMeasurement
+from apps.api.schemas import Confidence, EventPage, Observation, RunEvent, StopMeasurement
 
 
 class Observations:
@@ -33,14 +33,32 @@ class Observations:
         return EventPage(items=items, next_after=items[-1].sequence if after + limit < self.sequence else None)
 
 
-    def stop(self, reading: StopReading) -> None:
+    def stop(self, reading: StopReading, obs: Observation | None = None) -> None:
         measurement = self.estimator.stop(reading, self._gps.get(reading.vehicle_id))
         if measurement is None:
             return
         context = {"vehicle_id": reading.vehicle_id, "trip_id": reading.trip_id, "stop_id": reading.stop_id}
+        source = "simulated_door_counters"
+        if obs:
+            measurement.observation = obs
+            source = obs.primary_source
+            context.update({"coverage": obs.coverage, "agreement": obs.agreement})
+            for value in (measurement.boardings, measurement.alightings, measurement.load_after):
+                if source != "door_counters":
+                    value.source = source
+                    value.observed_at = measurement.arrival_at
+                if obs.agreement == "conflict":
+                    value.confidence = Confidence.low
+            if obs.coverage == "partial":
+                measurement.boardings.lower = obs.fare_entries
+                measurement.alightings.lower = obs.fare_exits
         for kind, counter in (("ALIGHT", measurement.alightings), ("BOARD", measurement.boardings)):
             count = int(counter.value) if counter.value is not None else None
-            self.event(reading.second, kind, {**context, "count": count, "source": "simulated_door_counters"})
+            self.event(reading.second, kind, {**context, "count": count, "source": source})
+        if obs and obs.fare_entries is not None and obs.fare_exits is not None:
+            for kind, total in (("EXIT", obs.fare_exits), ("ENTRY", obs.fare_entries)):
+                coverage = "partial" if obs.primary_source == "door_counters" else obs.coverage
+                self.event(reading.second, kind, {**context, "count": total, "source": "fare", "coverage": coverage})
 
     def gps_event(self, second: int, reading: GpsReading) -> None:
         self._gps[reading.vehicle_id] = reading

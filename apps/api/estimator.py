@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 
 from apps.api.schemas import (
-    Alert, Confidence, DataValue, DemandEstimate, Position, StopMeasurement, ValueStatus, VehicleState,
+    Alert, Confidence, DataValue, DemandEstimate, Observation, Position, StopMeasurement, ValueStatus, VehicleState,
 )
 
 START = datetime(2026, 12, 5, 1, tzinfo=UTC)
@@ -181,7 +181,12 @@ class Estimator:
             # Retain a verified arrival even when the interval preceding it was unavailable.
             headway.observed_at = at
 
+        observation = (Observation(primary_source="door_counters", coverage="complete")
+                       if load.value is not None else
+                       Observation(primary_source="none", coverage="unavailable",
+                                   reason="Нет достоверного баланса дверных счётчиков"))
         measurement = StopMeasurement(
+            observation=observation,
             vehicle_id=reading.vehicle_id, trip_id=reading.trip_id, stop_id=reading.stop_id,
             arrival_at=at, boardings=boarded, alightings=alighted, load_after=load, headway_minutes=headway,
         )
@@ -261,10 +266,18 @@ class Estimator:
                                     Confidence.medium if len(days) >= 2 else Confidence.low)
             censored_at = self._censored_at.get(stop_id)
             value.censored = censored_at is not None and start <= censored_at <= now
+            latest = self._latest_stop.get(stop_id)
+            incomplete = latest is not None and (
+                latest.load_after.value is None
+                or (latest.observation is not None and latest.observation.agreement == "conflict")
+            )
+            if incomplete:
+                value = unavailable("passengers/hour", "uncensored_boarding_rate_median")
             estimates.append(DemandEstimate(
                 stop_id=stop_id, direction_id=self._direction_id, window_start=start, window_end=start + WINDOW,
                 passengers_per_hour=value, sample_count=len(rates),
-                basis=("Медиана темпов посадки в сопоставимых окнах; границы по выборке."
+                basis=("Свежий замер неполный или противоречивый." if incomplete else
+                       "Медиана темпов посадки в сопоставимых окнах; границы по выборке."
                        if value.value is not None else "Меньше трёх интервалов с полной посадкой."),
             ))
         return estimates
@@ -282,6 +295,10 @@ class Estimator:
     def quality(self, vehicles: list[VehicleState], now: datetime) -> Confidence:
         active = [vehicle for vehicle in vehicles if vehicle.trip_id is not None]
         recent = [item for item in self._measurements if now - WINDOW < item.arrival_at <= now]
+        if recent and all(item.load_after.value is None for item in recent):
+            return Confidence.low
+        if any(item.observation and item.observation.agreement == "conflict" for item in recent):
+            return Confidence.low
         checks = [flag for vehicle in active for flag in (vehicle.position is not None, vehicle.load.value is not None)]
         checks.extend(flag for item in recent for flag in (
             item.load_after.value is not None, item.headway_minutes.value is not None,

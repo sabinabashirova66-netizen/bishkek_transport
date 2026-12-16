@@ -2,9 +2,9 @@
 
 from asyncio import sleep
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query, Response
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import text
@@ -14,15 +14,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.api.catalog import read_network, read_scenarios
 from apps.api.database import SessionLocal, engine
+from apps.api.experiment_groups import create_group, describe, execute_group
+from apps.api.run_catalog import page
 from apps.api.runs import TERMINAL, RunService, require_run
 from apps.api.schemas import (
     AdvanceRequest, ApiError, Comparison, ComparisonCreate, ControlRequest,
-    Decision, DecisionCreate, EventPage, Health, Network, RecommendationList,
-    Run, RunCreate, RunMetrics, ScenarioCatalog, Snapshot,
+    Decision, DecisionCreate, DemandEstimate, EventPage, ExperimentCreate, ExperimentGroup, Health, Network,
+    RecommendationList, Run, RunCreate, RunMetrics, RunPage, RunStatus, ScenarioCatalog, Snapshot,
 )
 
 app = FastAPI(
-    title="Ак-Жар · диспетчерская API", version="1.0.0",
+    title="Ак-Жар · диспетчерская API", version="1.1.0",
     responses={422: {"model": ApiError, "description": "Ошибка проверки запроса"}},
 )
 run_service = RunService()
@@ -87,10 +89,50 @@ def scenarios() -> ScenarioCatalog:
         return read_scenarios(session)
 
 
+@app.get("/api/v1/runs", responses=ERRORS, tags=["runs"])
+def list_runs(scenario_id: str | None = None, status: RunStatus | None = None,
+              run_mode: Literal["manual", "automatic"] | None = None,
+              after: str | None = None, limit: int = Query(default=20, ge=1, le=100)) -> RunPage:
+    with SessionLocal() as session:
+        return page(session, scenario_id=scenario_id, status=status, run_mode=run_mode, after=after, limit=limit)
+
+
+@app.get("/api/v1/runs/{run_id}/demand-estimates", responses=ERRORS, tags=["runs"])
+def demand_estimates(run_id: str) -> list[DemandEstimate]:
+    with SessionLocal() as session:
+        return [DemandEstimate.model_validate(item)
+                for item in require_run(session, run_id).demand_estimates or []]
+
+
 @app.post("/api/v1/runs", response_model=Run, status_code=201, responses={**PENDING, **ERRORS}, tags=["runs"])
 def create_run(body: RunCreate) -> Run:
     with SessionLocal() as session:
         return run_service.create(body, session)
+
+
+@app.post("/api/v1/experiment-groups", status_code=202, responses=ERRORS, tags=["experiments"])
+def start_experiment(body: ExperimentCreate, tasks: BackgroundTasks,
+                     key: str = Header(alias="Idempotency-Key")) -> ExperimentGroup:
+    with SessionLocal() as session:
+        group = create_group(session, run_service, key, body)
+    if group.status in ("created", "running"):
+        tasks.add_task(execute_group, SessionLocal, run_service, group.id)
+    return group
+
+
+@app.get("/api/v1/experiment-groups/{group_id}", responses=ERRORS, tags=["experiments"])
+def read_experiment(group_id: str) -> ExperimentGroup:
+    with SessionLocal() as session:
+        return describe(session, group_id)
+
+
+@app.post("/api/v1/experiment-groups/{group_id}/resume", status_code=202, responses=ERRORS, tags=["experiments"])
+def resume_experiment(group_id: str, tasks: BackgroundTasks) -> ExperimentGroup:
+    with SessionLocal() as session:
+        group = describe(session, group_id)
+    if group.status in ("created", "running"):
+        tasks.add_task(execute_group, SessionLocal, run_service, group_id)
+    return group
 
 
 @app.post("/api/v1/runs/{run_id}/advance", response_model=Snapshot, responses={**PENDING, **ERRORS}, tags=["runs"])
@@ -179,6 +221,19 @@ def export_response(filename: str) -> dict[str, Any]:
         "schema": {"type": "string"},
         "required": True,
     }}}
+
+
+@app.get(
+    "/api/v1/experiment-groups/{group_id}/export", tags=["experiments"],
+    responses={**ERRORS, 200: export_response("comparison-{id}.json")},
+)
+def export_experiment(group_id: str, response: Response) -> Comparison:
+    with SessionLocal() as session:
+        result = describe(session, group_id).comparison
+    if result is None:
+        raise HTTPException(409, "Сравнение доступно после завершения эксперимента")
+    response.headers["Content-Disposition"] = f'attachment; filename="comparison-{result.id}.json"'
+    return result
 
 
 @app.get(

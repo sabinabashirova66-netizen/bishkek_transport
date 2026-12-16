@@ -13,11 +13,12 @@ import json
 from random import Random
 
 from apps.api.estimator import GpsReading, StopReading, timestamp
+from apps.api.fares import FareTapEvent, FareTrip, tap
 from apps.api.observations import Observations
 from apps.api.recommender import HOLD_LIMIT_SECONDS, Command
 from apps.api.route_geometry import RouteGeometry
 from apps.api.scenario_config import ScenarioConfig
-from apps.api.schemas import RunMetrics
+from apps.api.schemas import Observation, RunMetrics
 
 DURATION = 7200
 TRAFFIC_WINDOW = 300
@@ -72,6 +73,7 @@ def _manifest(config: ScenarioConfig, stop_ids: tuple[str, ...], seed: int) -> _
 
 @dataclass
 class _Bus:
+    fares: FareTrip | None = field(default=None, init=False)
     id: str
     reserve: bool
     trip: str | None = None
@@ -96,6 +98,7 @@ class Simulation:
         self._stops = stops
         self._geometry = geometry
         self._config = config
+        self._seed = seed
         self._observations = observations
         self._manifest = _manifest(config, tuple(stop[0] for stop in stops), seed)
         self._queues: list[deque[_SimPassenger]] = [deque() for _ in stops]
@@ -133,7 +136,37 @@ class Simulation:
                      and bus.departure <= self.second < bus.arrival)
 
     def ready_reserves(self) -> tuple[str, ...]:
-        return tuple(bus.id for bus in self._buses if bus.reserve)
+        return tuple(bus.id for bus in self._buses if bus.reserve and self.reserve_block(bus.id) is None)
+
+    def reserve_block(self, vehicle_id: str) -> str | None:
+        rules = self._config.reserve_constraints
+        if rules is None:
+            return None
+        vehicle = rules.vehicles.get(vehicle_id)
+        if vehicle is None:
+            return "Нет параметров резервной машины"
+        if rules.max_vehicle_length_m is not None and (
+            vehicle.length_m is None or vehicle.length_m > rules.max_vehicle_length_m
+        ):
+            return "Длина машины неизвестна или превышает предел маршрута"
+        if rules.require_route_passable and vehicle.route_passable is not True:
+            return "Проходимость маршрута для машины не подтверждена"
+        cycle = self._config.cycle_minutes * 60
+        assignment = max(cycle, DURATION - self.second - 1)
+        if rules.energy_per_cycle_percent is not None:
+            required = ceil(assignment / cycle) * rules.energy_per_cycle_percent + rules.minimum_remaining_charge_percent
+            if vehicle.charge_percent is None or vehicle.charge_percent < required:
+                return "Заряд неизвестен или недостаточен для работы на линии"
+        if rules.require_driver and (
+            vehicle.driver_available is not True or vehicle.driver_shift_end_second is None
+            or vehicle.driver_shift_end_second < self.second + 1 + assignment
+        ):
+            return "Нет доступного водителя с достаточным временем до конца смены"
+        return None
+
+    def reserve_unavailable_reason(self) -> str | None:
+        reasons = dict.fromkeys(self.reserve_block(bus.id) for bus in self._buses if bus.reserve)
+        return ". ".join(reason for reason in reasons if reason) or None
 
     def deployed_count(self) -> int:
         return sum(not bus.reserve and bus.short_turn is None for bus in self._buses)
@@ -154,7 +187,7 @@ class Simulation:
                     return False
                 bus.hold = (bus.next_stop, command.seconds, result)
                 return True
-            if not bus.reserve:
+            if not bus.reserve or self.reserve_block(bus.id) is not None:
                 return False
             if command.kind == "SHORT_TURN":
                 turn = next((i for i, stop in enumerate(self._stops) if stop[0] == command.stop_id), None)
@@ -211,6 +244,7 @@ class Simulation:
             bus.stop = bus.next_stop
         assert bus.trip is not None
         before = len(bus.onboard)
+        leaving = [p.index for p in bus.onboard if p.destination == bus.stop]
         bus.onboard = [p for p in bus.onboard if p.destination != bus.stop]
         alighted = before - len(bus.onboard)
         self._alighted += alighted
@@ -254,13 +288,39 @@ class Simulation:
         _, longitude, latitude = self._stops[bus.stop]
         next_id = None if terminal else self._stops[bus.stop + 1][0]
         self._observations.gps_event(self.second, GpsReading(bus.id, bus.trip, longitude, latitude, next_id, self.second))
+        stop_id = self._stops[bus.stop][0]
+        mode = self._config.observation_mode
+        doors = None if self._config.door_counter_failure or mode == "sensor_failure" else (boarded, alighted)
+        observation = (Observation(primary_source="none", coverage="unavailable",
+                                   reason="Оба источника недоступны") if mode == "sensor_failure" else None)
+        if mode in ("fare_complete", "fare_partial"):
+            if start:
+                bus.fares = FareTrip(bus.trip, bus.id, tuple(s[0] for s in self._stops[:end + 1]),
+                                     self._config.capacity, mode == "fare_partial")
+            assert bus.fares is not None
+            taps: list[FareTapEvent] = []
+            for passenger_id in leaving:
+                event = tap(self._seed, passenger_id, "EXIT", self._config.fare_miss_rate,
+                            bus.trip, bus.id, stop_id, self.second)
+                if event:
+                    taps.append(event)
+            for rider in bus.onboard[len(bus.onboard) - boarded:]:
+                event = tap(self._seed, rider.index, "ENTRY", self._config.fare_miss_rate,
+                            bus.trip, bus.id, stop_id, self.second)
+                if event:
+                    taps.append(event)
+            observation = bus.fares.collect(stop_id, self.second, taps, doors)
+            if terminal:
+                bus.fares = None
+        entries, exits = doors if doors is not None else (None, None)
+        if observation and observation.primary_source != "door_counters":
+            entries = observation.fare_entries if observation.coverage == "complete" else None
+            exits = observation.fare_exits if observation.coverage == "complete" else None
         self._observations.stop(StopReading(
-            self.second, bus.id, bus.trip, self._stops[bus.stop][0],
-            None if self._config.door_counter_failure else alighted,
-            None if self._config.door_counter_failure else boarded,
+            self.second, bus.id, bus.trip, stop_id, exits, entries,
             self._config.capacity, terminal, starts_empty=start,
             full_route=bus.short_turn is None,
-        ))
+        ), observation)
         if terminal:
             self._schedule(self.second + dwell, "return", index)
         else:

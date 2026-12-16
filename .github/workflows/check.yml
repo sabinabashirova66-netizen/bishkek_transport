@@ -38,6 +38,18 @@ jobs:
       - run: docker compose up --build --wait
       - run: curl --retry 10 --retry-connrefused --fail http://127.0.0.1:5173/api/v1/health
       - run: python -m scripts.a7_smoke --base-url http://127.0.0.1:8000
+      - name: Verify A8 observations across a database restart
+        run: |
+          python -m scripts.a8_smoke save-a8 "$RUNNER_TEMP/a8-before.json"
+          docker compose stop api db
+          docker compose up --no-build --wait db api
+          python -m scripts.a8_smoke check-a8 "$RUNNER_TEMP/a8-before.json"
+      - name: Verify both observation sources and restore experiment results
+        run: |
+          python -m scripts.a9_smoke --release --save "$RUNNER_TEMP/a11-before.json"
+          docker compose stop api db
+          docker compose up --no-build --wait db api
+          python -m scripts.a9_smoke --verify "$RUNNER_TEMP/a11-before.json"
       - if: failure()
         run: docker compose logs
       - if: always()

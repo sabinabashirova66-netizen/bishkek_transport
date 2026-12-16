@@ -15,15 +15,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 import yaml
 
-from apps.api import main, runs, seed
+from apps.api import integration_seed, main, runs, seed
 from apps.api.database import create_database_engine
 from apps.api.estimator import Estimator, GpsReading, StopReading
 from apps.api.models import ComparisonRunRecord, DecisionRecord, RunMetricsRecord, ScenarioRecord
 from apps.api.network_import import Corridor, import_corridor
 from apps.api.runs import RunService
-from apps.api.schemas import Comparison, EventPage, Policy, Run, RunEvent, RunMetrics, Snapshot
+from apps.api.schemas import Comparison, EventPage, ExperimentCreate, Policy, Run, RunEvent, RunMetrics, Snapshot
+from apps.api.experiment_groups import create_group
+from contracts.a8.draft import MeasurementDTO, RunDTO
 
 RUNS = "/api/v1/runs"
+GROUPS = "/api/v1/experiment-groups"
 
 
 @pytest.fixture
@@ -51,6 +54,139 @@ def create(client: TestClient, policy: Policy, scenario_id: str = seed.SCENARIO_
     })
     assert response.status_code == 201, response.text
     return Run.model_validate(response.json())
+
+
+@pytest.mark.parametrize("scenario,policy,kind", [
+    ("a7-headway", "HEADWAY", "HOLD"), ("a7-overload", "CAPACITY_AWARE", "DISPATCH_RESERVE"),
+])
+def test_experiment_triplet_and_resume(client, monkeypatch, scenario, policy, kind):
+    monkeypatch.setattr(integration_seed, "SessionLocal", main.SessionLocal)
+    integration_seed.main()
+    payload = {"scenario_id": scenario, "seed": 42}
+    with main.SessionLocal() as session:
+        initial = create_group(session, main.run_service, "trial", ExperimentCreate(**payload))
+        run_id = initial.runs[0].run_id
+        main.run_service.advance(run_id, 60, session, automatic=True)
+    monkeypatch.setattr(main, "run_service", RunService())
+    path = f"{GROUPS}/{initial.id}"
+    before = client.get(path).json()
+    assert client.get(path + "/export").status_code == 409
+    assert before["runs"][0]["simulation_seconds"] == 60
+    assert client.get(path).json() == before
+    assert client.post(f"{RUNS}/{run_id}/advance", json={"simulation_seconds": 60}).status_code == 409
+    assert client.post(path + "/resume").status_code == 202
+    result = client.get(path).json()
+    assert result["status"] == "completed"
+    assert result["comparison"]["run_mode"] == "automatic"
+    export = client.get(path + "/export")
+    assert export.json() == result["comparison"]
+    assert export.headers["content-disposition"] == f'attachment; filename="comparison-{export.json()["id"]}.json"'
+    filters = {"scenario_id": scenario, "status": "completed", "run_mode": "automatic", "limit": 2}
+    page1 = client.get(RUNS, params=filters).json()
+    page2 = client.get(RUNS, params={**filters, "after": page1["next_after"]}).json()
+    assert len(page1["items"]) == 2 and len(page2["items"]) == 1 and page2["next_after"] is None
+    assert {row["id"] for row in page1["items"] + page2["items"]} == {row["run_id"] for row in result["runs"]}
+    assert all(row["experiment_group_id"] == initial.id for row in page1["items"] + page2["items"])
+    assert client.get(RUNS, params={**filters, "after": "missing"}).status_code == 422
+    assert client.post(GROUPS, json=payload, headers={"Idempotency-Key": "trial"}).json() == result
+    assert client.post(GROUPS, json={**payload, "seed": 43}, headers={"Idempotency-Key": "trial"}).status_code == 409
+    for item in result["runs"]:
+        events = []
+        cursor = 0
+        while cursor is not None:
+            page = client.get(f"{RUNS}/{item['run_id']}/events?limit=500&after={cursor}").json()
+            events.extend(page["items"])
+            cursor = page["next_after"]
+        steps = [e for e in events if e["kind"] == "POLICY_STEP"]
+        assert len(steps) == 120
+        assert all(e["payload"]["reason"] for e in steps)
+        decisions = [e["payload"] for e in events if e["kind"] == "DECISION_RECORDED"]
+        assert all(d["actor"] == "policy:" + item["policy"] for d in decisions)
+        if item["policy"] == "FIXED":
+            assert not decisions
+        if item["policy"] == policy:
+            chosen = {d["decision_id"] for d in decisions if d["kind"] == kind}
+            assert any(e["kind"] == "DECISION_EXECUTION" and e["payload"]["decision_id"] in chosen
+                       and e["payload"]["execution_status"] == "applied" for e in events)
+        if scenario == "a7-overload":
+            assert not any(d["kind"] == "HOLD" for d in decisions)
+        assert sum(d["kind"] == "DISPATCH_RESERVE" for d in decisions) <= 1
+    if scenario == "a7-headway":
+        repeat = client.post(GROUPS, json=payload, headers={"Idempotency-Key": "independent"}).json()
+        other = client.get(f"{GROUPS}/{repeat['id']}").json()
+        assert other["manifest_hash"] == result["manifest_hash"]
+        assert other["runs"][0]["run_id"] != result["runs"][0]["run_id"]
+
+        def comparable(result):
+            return [{key: val for key, val in row.items() if key not in ("run_id", "completed_at")}
+                    for row in result["comparison"]["runs"]]
+
+        assert comparable(other) == comparable(result)
+
+
+@pytest.mark.parametrize("mode,failure,rate,coverage", [
+    ("door", False, 0, "complete"), ("fare_complete", True, 0, "complete"),
+    ("fare_partial", True, 0.3, "partial"), ("fare_partial", False, 0.3, "complete"),
+    ("sensor_failure", False, 0, "unavailable"),
+])
+def test_a8_modes_and_replay(client, monkeypatch, mode, failure, rate, coverage):
+    body = {"scenario_id": seed.SCENARIO_ID, "seed": 42, "policy": "HEADWAY", "overrides": {
+        "observation_mode": mode, "fare_miss_rate": rate, "door_counter_failure": failure,
+    }}
+    response = client.post(RUNS, json=body)
+    assert response.status_code == 201, response.text
+    run = response.json()
+    RunDTO.model_validate(run)
+    assert run["run_mode"] == "manual" and run["executed_policy"] is None
+    assert run["observation_mode"] == mode
+    other = client.post(RUNS, json={**body, "policy": "FIXED"}).json()
+    assert run["manifest_hash"] == other["manifest_hash"]
+    path = RUNS + "/" + run["id"]
+    snapshot = client.post(path + "/advance", json={"simulation_seconds": 1800}).json()
+    assert snapshot["measurements"] and any(v["position"] for v in snapshot["vehicles"])
+    loads = {}
+    for row in snapshot["measurements"]:
+        MeasurementDTO.model_validate(row)
+        info = row["observation"]
+        assert info["coverage"] == coverage
+        if coverage == "complete":
+            key = row["trip_id"]
+            loads[key] = loads.get(key, 0) - row["alightings"]["value"] + row["boardings"]["value"]
+            assert 0 <= loads[key] == row["load_after"]["value"] <= 70
+            if mode == "fare_complete":
+                assert info["fare_entries"] == row["boardings"]["value"]
+                assert info["fare_exits"] == row["alightings"]["value"]
+            if mode == "fare_partial":
+                assert info["primary_source"] == "door_counters"
+                assert info["fare_entries"] <= row["boardings"]["value"]
+        else:
+            assert row["load_after"]["value"] is None and snapshot["data_quality"] == "low"
+            assert row["boardings"]["value"] is None
+            assert row["boardings"]["lower"] == info["fare_entries"]
+    if coverage != "complete":
+        assert client.get(path + "/demand-estimates").json() == []
+        assert all(row["passengers_per_hour"]["value"] is None for row in snapshot["estimates"])
+        recommendations = client.get(path + "/recommendations").json()["items"]
+        assert not any("N_req =" in text for item in recommendations for text in item["constraints"])
+    events = client.get(path + "/events?limit=500").json()
+    assert any(e["kind"] == "ENTRY" for e in events["items"]) == mode.startswith("fare")
+    wire = json.dumps([snapshot, events, run])
+    assert not any(word in wire for word in ("session", "card_id", "passenger_id", "event_id", "phone"))
+    monkeypatch.setattr(main, "run_service", RunService())
+    assert client.get(path + "/snapshot").json() == snapshot
+
+
+def test_a8_invalid_modes_and_manifest(client):
+    body = {"scenario_id": seed.SCENARIO_ID, "seed": 42, "policy": "FIXED"}
+    assert client.post(RUNS, json={**body, "run_mode": "automatic"}).status_code == 422
+    for bad in ({"fare_miss_rate": 0.5}, {"observation_mode": "unknown"},
+                {"observation_mode": "fare_partial", "fare_miss_rate": 1.1}):
+        assert client.post(RUNS, json={**body, "overrides": bad}).status_code == 422
+    hashes = {client.post(RUNS, json={**body, "overrides": overrides}).json()["manifest_hash"]
+              for overrides in ({}, {"observation_mode": "fare_complete"},
+                                {"observation_mode": "fare_partial", "fare_miss_rate": 0.1},
+                                {"observation_mode": "fare_partial", "fare_miss_rate": 0.2})}
+    assert len(hashes) == 4
 
 
 def test_run_lifecycle_and_public_json(client: TestClient) -> None:
