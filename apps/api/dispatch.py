@@ -11,7 +11,7 @@ from apps.api.estimator import timestamp
 from apps.api.models import DecisionRecord, RecommendationRecord
 from apps.api.observations import Observations
 from apps.api.recommender import Command, Option
-from apps.api.schemas import Decision, DecisionCreate, RecommendationList, RunEvent
+from apps.api.schemas import Decision, DecisionCreate, DriverHold, RecommendationList, RunEvent, VehicleState
 
 
 class Dispatch:
@@ -99,6 +99,25 @@ class Dispatch:
             "stop_id": command.stop_id if command else None, "seconds": command.seconds if command else None,
         })
         return response.model_copy()
+
+    def driver_holds(self, vehicles: list[VehicleState]) -> list[DriverHold]:
+        active = {vehicle.vehicle_id: vehicle for vehicle in vehicles}
+        holds = []
+        for body, _, decision in self._decisions.values():
+            if body.actor.startswith("policy:") or decision.execution_status not in {"pending", "applied"}:
+                continue
+            command = self._options[body.recommendation_id].command
+            if command is None or command.kind != "HOLD" or command.stop_id is None:
+                continue
+            vehicle = active.get(command.vehicle_id)
+            if vehicle is None or vehicle.trip_id != command.trip_id:
+                continue
+            relevant_stop = vehicle.next_stop_id if decision.execution_status == "pending" else vehicle.stopped_at_id
+            if relevant_stop == command.stop_id:
+                holds.append(DriverHold(
+                    id=decision.id, vehicle_id=command.vehicle_id, stop_id=command.stop_id, seconds=command.seconds,
+                ))
+        return holds
 
     def rejection_count(self) -> int:
         return sum(body.choice == "reject" for body, _, _ in self._decisions.values())

@@ -346,6 +346,12 @@ class Simulation:
         else:
             self._schedule(max(self.second + self._cycle // 4, bus.trip_start + self._cycle), "start", index)
 
+    def stopped_vehicles(self) -> dict[str, str]:
+        return {
+            bus.id: self._stops[bus.stop][0] for bus in self._buses
+            if bus.trip is not None and self.second < bus.departure
+        }
+
     def gps(self) -> tuple[GpsReading, ...]:
         readings = []
         for bus in self._buses:

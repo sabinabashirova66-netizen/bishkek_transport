@@ -157,6 +157,7 @@ class VehicleState(BaseModel):
     load: DataValue
     capacity: int = Field(gt=0)
     next_stop_id: str | None = None
+    stopped_at_id: str | None = None
 
 
 class Observation(BaseModel):
@@ -199,6 +200,13 @@ class Alert(BaseModel):
     evidence_ids: list[str]
 
 
+class DriverHold(BaseModel):
+    id: str
+    vehicle_id: str
+    stop_id: str
+    seconds: int = Field(gt=0)
+
+
 class Snapshot(BaseModel):
     run_id: str
     sequence: int = Field(ge=0)
@@ -209,6 +217,9 @@ class Snapshot(BaseModel):
     estimates: list[DemandEstimate]
     alerts: list[Alert]
     data_quality: Confidence
+    route_id: str | None = None
+    target_headway_seconds: float | None = None
+    driver_holds: list[DriverHold] = Field(default_factory=list)
 
 
 class Forecast(BaseModel):

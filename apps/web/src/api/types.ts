@@ -31,11 +31,12 @@ export interface Observation {
 export interface Scenario { id: string; title: string; description: string; route_id: string; time_zone?: 'Asia/Bishkek'; config_version: string; illustrative?: boolean; parameter_labels?: Record<string, string>; defaults?: RunSettings }
 export interface ScenarioCatalog { items: Scenario[] }
 export interface DataValue { value?: number | null; unit: string; status: ValueStatus; confidence: Confidence; source?: string | null; observed_at?: string | null; lower?: number | null; upper?: number | null; censored?: boolean }
-export interface VehicleState { vehicle_id: string; trip_id?: string | null; position?: Position | null; position_quality: Confidence; load: DataValue; capacity: number; next_stop_id?: string | null }
+export interface VehicleState { vehicle_id: string; trip_id?: string | null; position?: Position | null; position_quality: Confidence; load: DataValue; capacity: number; next_stop_id?: string | null; stopped_at_id?: string | null }
 export interface StopMeasurement { vehicle_id: string; trip_id: string; stop_id: string; arrival_at: string; boardings: DataValue; alightings: DataValue; load_after: DataValue; headway_minutes: DataValue; observation?: Observation | null }
 export interface DemandEstimate { stop_id: string; direction_id: string; window_start: string; window_end: string; passengers_per_hour: DataValue; sample_count: number; basis: string }
 export interface Alert { id: string; kind: 'HEADWAY_IRREGULARITY' | 'CAPACITY_RISK' | 'DATA_QUALITY'; severity: 'info' | 'warning' | 'critical'; message: string; evidence_ids: string[] }
-export interface Snapshot { run_id: string; sequence: number; status: RunStatus; simulation_time: string; vehicles: VehicleState[]; measurements: StopMeasurement[]; estimates: DemandEstimate[]; alerts: Alert[]; data_quality: Confidence }
+export interface DriverHold { id: string; vehicle_id: string; stop_id: string; seconds: number }
+export interface Snapshot { run_id: string; sequence: number; status: RunStatus; simulation_time: string; vehicles: VehicleState[]; measurements: StopMeasurement[]; estimates: DemandEstimate[]; alerts: Alert[]; data_quality: Confidence; route_id?: string | null; target_headway_seconds?: number | null; driver_holds?: DriverHold[] }
 export interface RunCreate { scenario_id: string; policy: Policy; seed: number; run_mode?: 'manual'; overrides?: Record<string, string | number | boolean> }
 export interface Run extends Omit<RunCreate, 'run_mode'> { run_mode?: 'manual' | 'automatic'; observation_mode?: ObservationMode; fare_miss_rate?: number; id: string; status: RunStatus; created_at: string; simulation_time?: string | null; model_version: string; config_version: string; manifest_hash?: string | null; speed?: number }
 export type RunMode = 'manual' | 'automatic'

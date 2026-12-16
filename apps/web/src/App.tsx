@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiClient } from './api/client'
+import { Driver } from './components/Driver'
 import { DecisionPanel } from './components/DecisionPanel'
 import { AnalysisCharts, DemoAnalysis } from './components/Analysis'
 import { LiveMap, type MapSelection } from './components/LiveMap'
@@ -13,6 +14,7 @@ import { numeric } from './data/analysis'
 import { decisionTime } from './data/decisions'
 import type { ControlRequest, Run, RunCreate, Snapshot } from './api/types'
 import { createDashboardDataSource, type DashboardBootstrap } from './data/dashboard'
+type Mode = 'driver' | 'dispatcher'
 type Tab = 'dispatcher' | 'analysis' | 'comparison' | 'catalog'
 type ViewState = 'auto' | 'loading' | 'ready' | 'empty' | 'error' | 'offline'
 type LoadState = { kind: 'loading' } | { kind: 'ready'; data: DashboardBootstrap } | { kind: 'empty'; data: DashboardBootstrap } | { kind: 'error'; message: string }
@@ -74,6 +76,7 @@ function savedRuns(): Run[] {
 export default function App() {
   const source = useMemo(() => createDashboardDataSource(), [])
   const api = useMemo(() => new ApiClient(apiUrl), [])
+  const [mode, setMode] = useState<Mode>(() => new URLSearchParams(window.location.search).get('mode') === 'driver' ? 'driver' : 'dispatcher')
   const [groupId, setGroupId] = useState(() => new URLSearchParams(window.location.search).get('group_id')?.trim() ?? '')
   const [tab, setTab] = useState<Tab>(() => groupId ? 'comparison' : 'dispatcher')
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' })
@@ -235,9 +238,25 @@ export default function App() {
   const demo = source.kind === 'fixture'
   const retry = () => { setPreview('auto'); setRequestKey((value) => value + 1); refresh() }
   const showDispatcher = tab === 'dispatcher' && (shown === 'ready' || preview === 'auto')
-  return <div className="app-shell">
+  function selectMode(next: Mode) {
+    setMode(next)
+    const url = new URL(window.location.href)
+    if (next === 'driver') url.searchParams.set('mode', next)
+    else url.searchParams.delete('mode')
+    window.history.replaceState(null, '', url)
+  }
+
+  return <div className={`app-shell mode-${mode}`}>
+    <header className="mode-header">
+      <div className="mode-brand"><span className="mode-mark" aria-hidden="true" /><strong>Ак-Жар</strong></div>
+      <nav className="mode-switch" aria-label="Режим работы">
+        <button type="button" aria-pressed={mode === 'driver'} onClick={() => selectMode('driver')}>Водитель</button>
+        <button type="button" aria-label="Режим Диспетчер" aria-pressed={mode === 'dispatcher'} onClick={() => selectMode('dispatcher')}>Диспетчер</button>
+      </nav>
+    </header>
+    {mode === 'driver' ? <Driver key={runId} runId={runId} snapshot={snapshot} network={data?.network} online={online} error={error} /> : <>
     <header className="topbar">
-      <div className="brand"><span className="brand-mark" aria-hidden="true">АЖ</span><div><p>Транспортная панель</p><h1>Диспетчерская · Ак-Жар</h1></div></div>
+      <div className="brand"><h1>Диспетчерская · Ак-Жар</h1></div>
       <div className="header-status">
         <span className="simulation-badge">Симуляция</span>
         <div><span>Время сценария · Бишкек</span><strong>{snapshot ? decisionTime(snapshot.simulation_time) : '—'}</strong></div>
@@ -270,5 +289,6 @@ export default function App() {
       </div>
       <footer className="page-footer"><span>Источник данных · {demo && !runId ? 'учебный адаптер интерфейса' : 'API проекта'}</span><span>Часовой пояс · Бишкек</span></footer>
     </main>
+    </>}
   </div>
 }

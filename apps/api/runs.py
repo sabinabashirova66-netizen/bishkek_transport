@@ -57,6 +57,7 @@ class _LiveRun:
             [tuple(point) for point in geometry["coordinates"]], [(stop[1], stop[2]) for stop in stops],
         ) if geometry is not None else None
         self.simulation = Simulation(config, stops, record.seed, self.observations, trajectory)
+        self.route_id = config.route_id
         self.capacity = config.capacity
         self.limits = OperatingLimits(
             stop_ids, config.capacity, config.cycle_minutes, config.planning_load_ratio,
@@ -103,11 +104,18 @@ class _LiveRun:
         estimator = self.observations.estimator
         now = timestamp(self.simulation.second)
         vehicles = [estimator.vehicle(gps, self.capacity, self.simulation.second) for gps in self.simulation.gps()]
+        stopped = self.simulation.stopped_vehicles()
+        for vehicle in vehicles:
+            vehicle.stopped_at_id = stopped.get(vehicle.vehicle_id)
+        deployed = self.simulation.deployed_count()
         return Snapshot(
             run_id=self.record.id, sequence=self.observations.sequence, status=self.record.status,
             simulation_time=now, vehicles=vehicles,
             measurements=estimator.measurements, estimates=estimator.demand(now), alerts=estimator.capacity_alerts(now),
             data_quality=estimator.quality(vehicles, now),
+            route_id=self.route_id,
+            target_headway_seconds=self.limits.cycle_minutes * 60 / deployed if deployed else None,
+            driver_holds=self.dispatch.driver_holds(vehicles) if self.record.status not in TERMINAL else [],
         )
 
     def advance(self, seconds: int) -> None:

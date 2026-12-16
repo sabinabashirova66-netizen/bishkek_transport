@@ -1240,6 +1240,28 @@ components:
       - sample_count
       - basis
       title: DemandEstimate
+    DriverHold:
+      properties:
+        id:
+          type: string
+          title: Id
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        stop_id:
+          type: string
+          title: Stop Id
+        seconds:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Seconds
+      type: object
+      required:
+      - id
+      - vehicle_id
+      - stop_id
+      - seconds
+      title: DriverHold
     EventPage:
       properties:
         items:
@@ -2221,6 +2243,21 @@ components:
           title: Alerts
         data_quality:
           $ref: '#/components/schemas/Confidence'
+        route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Route Id
+        target_headway_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Target Headway Seconds
+        driver_holds:
+          items:
+            $ref: '#/components/schemas/DriverHold'
+          type: array
+          title: Driver Holds
       type: object
       required:
       - run_id
@@ -2328,6 +2365,11 @@ components:
           - type: string
           - type: 'null'
           title: Next Stop Id
+        stopped_at_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Stopped At Id
       type: object
       required:
       - vehicle_id
