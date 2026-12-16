@@ -720,6 +720,100 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+  /api/v1/runs/{run_id}/driver-commands:
+    post:
+      tags:
+      - decisions
+      summary: Send Driver Command
+      operationId: send_driver_command_api_v1_runs__run_id__driver_commands_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverCommandCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/driver-commands/{decision_id}/receipt/{vehicle_id}:
+    put:
+      tags:
+      - decisions
+      summary: Acknowledge Driver Command
+      operationId: acknowledge_driver_command_api_v1_runs__run_id__driver_commands__decision_id__receipt__vehicle_id__put
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: decision_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Decision Id
+      - name: vehicle_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Vehicle Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverCommand'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
   /api/v1/runs/{run_id}/events:
     get:
       tags:
@@ -959,6 +1053,11 @@ components:
         message:
           type: string
           title: Message
+        stop_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Stop Id
         evidence_ids:
           items:
             type: string
@@ -1272,6 +1371,186 @@ components:
       - sample_count
       - basis
       title: DemandEstimate
+    CommandAvailability:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        hold_stop_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Hold Stop Id
+        hold_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Hold Reason
+        transfer_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transfer Reason
+      type: object
+      required:
+      - vehicle_id
+      title: CommandAvailability
+    DriverCommand:
+      properties:
+        kind:
+          type: string
+          enum:
+          - HOLD
+          - TRANSFER
+          title: Kind
+        vehicle_id:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Vehicle Id
+        trip_id:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Trip Id
+        stop_id:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Stop Id
+        id:
+          type: string
+          title: Id
+        seconds:
+          type: integer
+          title: Seconds
+        source_route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Route Id
+        destination_route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Destination Route Id
+        acknowledged_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Acknowledged At
+        execution_status:
+          type: string
+          enum:
+          - pending
+          - applied
+          - failed
+          title: Execution Status
+      type: object
+      required:
+      - kind
+      - vehicle_id
+      - trip_id
+      - stop_id
+      - id
+      - seconds
+      - execution_status
+      title: DriverCommand
+    DriverCommandCreate:
+      properties:
+        kind:
+          type: string
+          enum:
+          - HOLD
+          - TRANSFER
+          title: Kind
+        vehicle_id:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Vehicle Id
+        trip_id:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Trip Id
+        stop_id:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Stop Id
+      type: object
+      required:
+      - kind
+      - vehicle_id
+      - trip_id
+      - stop_id
+      title: DriverCommandCreate
+    LineState:
+      properties:
+        route_id:
+          type: string
+          title: Route Id
+        active_vehicle_count:
+          type: integer
+          title: Active Vehicle Count
+        target_headway_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Target Headway Seconds
+        measured_headway_seconds:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Measured Headway Seconds
+      type: object
+      required:
+      - route_id
+      - active_vehicle_count
+      - target_headway_seconds
+      - measured_headway_seconds
+      title: LineState
+    TransferConfig:
+      properties:
+        destination_route_id:
+          type: string
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          title: Destination Route Id
+        stop_id:
+          anyOf:
+          - type: string
+            maxLength: 80
+            pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          - type: 'null'
+          title: Stop Id
+        minimum_source_vehicles:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Minimum Source Vehicles
+        destination_vehicles:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Destination Vehicles
+        destination_cycle_minutes:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Destination Cycle Minutes
+        destination_demand:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Destination Demand
+      additionalProperties: false
+      type: object
+      required:
+      - destination_route_id
+      - minimum_source_vehicles
+      - destination_vehicles
+      - destination_cycle_minutes
+      - destination_demand
+      title: TransferConfig
     DriverHold:
       properties:
         id:
@@ -1601,6 +1880,7 @@ components:
           - PLAN_FREQUENCY_CHANGE
           - SHORT_TURN
           - PLAN_FEEDER
+          - TRANSFER
           title: Kind
         status:
           type: string
@@ -2152,6 +2432,10 @@ components:
       title: ScenarioCatalog
     ScenarioConfig:
       properties:
+        transfer:
+          anyOf:
+          - $ref: '#/components/schemas/TransferConfig'
+          - type: 'null'
         status:
           const: illustrative
           title: Status
@@ -2240,6 +2524,31 @@ components:
       title: ScenarioConfig
     Snapshot:
       properties:
+        driver_commands:
+          items:
+            $ref: '#/components/schemas/DriverCommand'
+          type: array
+          title: Driver Commands
+        lines:
+          items:
+            $ref: '#/components/schemas/LineState'
+          type: array
+          title: Lines
+        command_availability:
+          items:
+            $ref: '#/components/schemas/CommandAvailability'
+          type: array
+          title: Command Availability
+        transfer_stop_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transfer Stop Id
+        transfer_destination_route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transfer Destination Route Id
         run_id:
           type: string
           title: Run Id
@@ -2285,6 +2594,18 @@ components:
           - type: number
           - type: 'null'
           title: Target Headway Seconds
+        active_vehicle_count:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          title: Active Vehicle Count
+        available_reserve_count:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          title: Available Reserve Count
         driver_holds:
           items:
             $ref: '#/components/schemas/DriverHold'
@@ -2570,6 +2891,11 @@ components:
       title: ValueStatus
     VehicleState:
       properties:
+        route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Route Id
         vehicle_id:
           type: string
           title: Vehicle Id

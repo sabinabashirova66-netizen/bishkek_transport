@@ -1,11 +1,15 @@
 """Adapt aggregate sensor readings and publish the observed event log."""
 
+from collections.abc import Callable
+
 from apps.api.estimator import Estimator, GpsReading, StopReading, timestamp
 from apps.api.schemas import Confidence, EventPage, Observation, RunEvent, StopMeasurement
 
 
 class Observations:
-    def __init__(self, run_id: str, estimator: Estimator | None = None) -> None:
+    def __init__(self, run_id: str, estimator: Estimator | None = None,
+                 event_sink: Callable[[int, str, dict[str, str | int | float | None]], None] | None = None) -> None:
+        self._event_sink = event_sink
         self._run_id = run_id
         self._events: list[RunEvent] = []
         self.estimator = estimator if estimator is not None else Estimator()
@@ -20,6 +24,9 @@ class Observations:
         return self.estimator.measurements
 
     def event(self, second: int, kind: str, payload: dict[str, str | int | float | None]) -> None:
+        if self._event_sink is not None:
+            self._event_sink(second, kind, payload)
+            return
         self._events.append(RunEvent(
             sequence=self.sequence + 1, run_id=self._run_id, occurred_at=timestamp(second),
             kind=kind, payload=payload,

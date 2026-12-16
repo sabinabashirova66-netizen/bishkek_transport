@@ -3,13 +3,14 @@
 from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from hashlib import sha256
 import json
 import logging
 from threading import Lock
 from typing import Any, Literal, overload
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -26,10 +27,11 @@ from apps.api.observations import Observations
 from apps.api.policy import PolicyExecutor
 from apps.api.route_geometry import RouteGeometry
 from apps.api.scenario_config import ScenarioConfig
-from apps.api.recommender import Fleet, OperatingLimits, recommend
+from apps.api.recommender import Command, Fleet, OperatingLimits, Option, recommend
 from apps.api.schemas import (
     Comparison, ComparisonCreate, ControlRequest, Decision, DecisionCreate, EventPage, Policy,
-    RecommendationList, Run, RunCreate, RunEvent, RunMetrics, RunStatus, Snapshot,
+    CommandAvailability, DriverCommand, DriverCommandCreate, LineState, Recommendation, RecommendationList,
+    Run, RunCreate, RunEvent, RunMetrics, RunStatus, Snapshot, VehicleState,
 )
 from apps.api.simulation import DURATION, Simulation
 
@@ -59,6 +61,39 @@ class _LiveRun:
         self.simulation = Simulation(config, stops, record.seed, self.observations, trajectory)
         self.route_id = config.route_id
         self.capacity = config.capacity
+        self.transfer = config.transfer
+        self.transfer_stop = None
+        self.lines = {config.route_id: (self.simulation, self.observations, config.cycle_minutes)}
+        destination = params.get("destination")
+        if self.transfer is not None and destination is not None:
+            spec = self.transfer
+            target_stops = tuple(tuple(stop) for stop in destination["stops"])
+            target_config = config.model_copy(update={
+                "route_id": spec.destination_route_id, "cycle_minutes": spec.destination_cycle_minutes,
+                "active_vehicles": spec.destination_vehicles, "demand_passengers_per_hour": spec.destination_demand,
+                "reserve_vehicles": 0, "reserve_constraints": None, "transfer": None,
+            })
+            target_geometry = destination["geometry"]
+            target_path = RouteGeometry(
+                [tuple(point) for point in target_geometry["coordinates"]],
+                [(stop[1], stop[2]) for stop in target_stops],
+            ) if target_geometry is not None else None
+            target_obs = Observations(
+                record.id, Estimator(destination["direction_id"], tuple(stop[0] for stop in target_stops)),
+                lambda second, kind, payload: self.observations.event(
+                    second, kind, {**payload, "route_id": spec.destination_route_id},
+                ),
+            )
+            target = Simulation(target_config, target_stops, record.seed + 1, target_obs, target_path,
+                                vehicle_prefix="bus-32")
+            self.lines[spec.destination_route_id] = (target, target_obs, target_config.cycle_minutes)
+            if spec.stop_id == stop_ids[-1] == target_stops[0][0]:
+                self.transfer_stop = spec.stop_id
+        self.hold_stops = {
+            config.route_id: frozenset(params["hold_stops"]),
+        }
+        if destination is not None and self.transfer is not None:
+            self.hold_stops[self.transfer.destination_route_id] = frozenset(destination["hold_stops"])
         self.limits = OperatingLimits(
             stop_ids, config.capacity, config.cycle_minutes, config.planning_load_ratio,
             frozenset(params["hold_stops"]), tuple(tuple(turn) for turn in params["turnbacks"]),
@@ -100,22 +135,72 @@ class _LiveRun:
             )
         return self.dispatch.refresh(second, options)
 
+    def vehicles(self) -> list[VehicleState]:
+        vehicles = []
+        for route_id, (simulation, observations, _) in self.lines.items():
+            stopped = simulation.stopped_vehicles()
+            for gps in simulation.gps():
+                vehicle = observations.estimator.vehicle(gps, self.capacity, simulation.second)
+                vehicle.stopped_at_id = stopped.get(vehicle.vehicle_id)
+                if self.transfer:
+                    vehicle.route_id = route_id
+                vehicles.append(vehicle)
+        return vehicles
+
+    def command_availability(self, vehicle: VehicleState) -> CommandAvailability:
+        blocked = "Приём команд по этому прогону закрыт."
+        if self.record.status in TERMINAL or self.record.run_mode != "manual":
+            return CommandAvailability(vehicle_id=vehicle.vehicle_id, hold_reason=blocked, transfer_reason=blocked)
+        route_id = vehicle.route_id or self.route_id
+        simulation = self.lines[route_id][0]
+        hold_stop = vehicle.next_stop_id
+        hold_reason = (
+            simulation.hold_block(vehicle.vehicle_id, vehicle.trip_id, hold_stop)
+            if hold_stop in self.hold_stops[route_id] else "Нет подходящего рейса до согласованной остановки удержания."
+        )
+        transfer_reason: str | None
+        if self.transfer is None or self.transfer_stop is None:
+            transfer_reason = "В сценарии нет согласованной точки перехода."
+        elif route_id != self.route_id:
+            transfer_reason = "Автобус должен находиться на исходной линии."
+        else:
+            transfer_reason = simulation.transfer_block(
+                vehicle.vehicle_id, vehicle.trip_id, self.transfer.minimum_source_vehicles,
+            )
+        return CommandAvailability(vehicle_id=vehicle.vehicle_id, hold_stop_id=hold_stop if not hold_reason else None,
+                                   hold_reason=hold_reason, transfer_reason=transfer_reason)
+
+    def line_states(self) -> list[LineState]:
+        return [
+            LineState(route_id=route_id, active_vehicle_count=simulation.active_count(),
+                      target_headway_seconds=cycle * 60 / deployed if (deployed := simulation.deployed_count()) else None,
+                      measured_headway_seconds=simulation.measured_headway())
+            for route_id, (simulation, _, cycle) in self.lines.items()
+        ]
+
     def snapshot(self) -> Snapshot:
         estimator = self.observations.estimator
         now = timestamp(self.simulation.second)
-        vehicles = [estimator.vehicle(gps, self.capacity, self.simulation.second) for gps in self.simulation.gps()]
-        stopped = self.simulation.stopped_vehicles()
-        for vehicle in vehicles:
-            vehicle.stopped_at_id = stopped.get(vehicle.vehicle_id)
+        vehicles = self.vehicles()
+        measurements = [row for _, observations, _ in self.lines.values() for row in observations.measurements]
+        measurements.sort(key=lambda row: row.arrival_at)
         deployed = self.simulation.deployed_count()
         return Snapshot(
             run_id=self.record.id, sequence=self.observations.sequence, status=self.record.status,
             simulation_time=now, vehicles=vehicles,
-            measurements=estimator.measurements, estimates=estimator.demand(now), alerts=estimator.capacity_alerts(now),
+            measurements=measurements, estimates=estimator.demand(now), alerts=estimator.capacity_alerts(now),
             data_quality=estimator.quality(vehicles, now),
             route_id=self.route_id,
             target_headway_seconds=self.limits.cycle_minutes * 60 / deployed if deployed else None,
+            active_vehicle_count=self.simulation.active_count(),
+            available_reserve_count=len(self.simulation.ready_reserves()) if self.record.status not in TERMINAL else 0,
             driver_holds=self.dispatch.driver_holds(vehicles) if self.record.status not in TERMINAL else [],
+            driver_commands=self.dispatch.driver_commands(),
+            lines=self.line_states() if self.transfer else [],
+            command_availability=[self.command_availability(vehicle) for vehicle in vehicles]
+            if self.transfer else [],
+            transfer_stop_id=self.transfer_stop,
+            transfer_destination_route_id=self.transfer.destination_route_id if self.transfer else None,
         )
 
     def advance(self, seconds: int) -> None:
@@ -123,14 +208,67 @@ class _LiveRun:
             self.transition(RunStatus.running)
         if self.record.status not in {RunStatus.running, RunStatus.paused}:
             raise HTTPException(409, "Шаг недоступен после завершения прогона")
-        self.simulation.advance(seconds)
+        if len(self.lines) == 1:
+            self.simulation.advance(seconds)
+        else:
+            target = min(DURATION, self.simulation.second + seconds)
+            simulations = [simulation for simulation, _, _ in self.lines.values()]
+            # Visit each event boundary on the shared clock. The source runs first
+            # so an arriving transfer can begin service on the destination at that second.
+            while self.simulation.second < target:
+                boundary = min(target, *(simulation.next_event for simulation in simulations))
+                for simulation in simulations:
+                    simulation.advance(boundary - simulation.second)
         self.record.simulation_time = timestamp(self.simulation.second)
         if self.simulation.second == DURATION:
-            self.simulation.finish_commands()
+            self.finish_commands()
             self.transition(RunStatus.completed)
         options = self.recommendations()
         if self.record.run_mode == "automatic":
             self.policy_step(options)
+
+    def finish_commands(self) -> None:
+        for simulation, _, _ in self.lines.values():
+            simulation.finish_commands()
+
+    def send_command(self, body: DriverCommandCreate) -> tuple[Decision, bool]:
+        second = self.simulation.second
+        recommendation_id = str(uuid5(UUID(self.record.id), body.model_dump_json()))
+        key = f"manual:{recommendation_id}"
+        decision_body = DecisionCreate(recommendation_id=recommendation_id, choice="accept", actor="dispatcher")
+        previous = self.dispatch.replay(key, decision_body)
+        if previous is not None:
+            return previous, False
+        if self.transfer is None:
+            raise HTTPException(409, "Ручные команды доступны в сценарии двух линий.")
+        vehicle = next((item for item in self.vehicles() if item.vehicle_id == body.vehicle_id), None)
+        if vehicle is None or vehicle.trip_id != body.trip_id:
+            raise HTTPException(409, "Выбранный автобус больше не выполняет указанный рейс.")
+        availability = self.command_availability(vehicle)
+        holding = body.kind == "HOLD"
+        expected_stop = availability.hold_stop_id if holding else self.transfer_stop
+        reason = availability.hold_reason if holding else availability.transfer_reason
+        if reason or expected_stop != body.stop_id:
+            raise HTTPException(409, reason or "Остановка команды изменилась. Проверьте текущий рейс.")
+        route_id = vehicle.route_id or self.route_id
+        simulation = self.lines[route_id][0]
+        target_id = None if holding else self.transfer.destination_route_id
+        command = Command(body.kind, body.vehicle_id, body.stop_id, body.trip_id, 60 if holding else 0,
+                          route_id, target_id)
+        option = Option(Recommendation(
+            id=recommendation_id, run_id=self.record.id, kind=body.kind, status="available",
+            reason=f"Автобус {body.vehicle_id}", evidence_ids=[], constraints=[],
+            calculation_version="dispatch-v1", expires_at=timestamp(second) + timedelta(minutes=5),
+        ), command)
+        self.dispatch.register(second, option)
+        if target_id is None:
+            schedule = partial(simulation.schedule_command, complete_hold=True)
+        else:
+            destination, _, _ = self.lines[target_id]
+            schedule = partial(simulation.schedule_transfer, destination=destination,
+                               minimum=self.transfer.minimum_source_vehicles)
+
+        return self.dispatch.decide(second, key, decision_body, schedule), True
 
     def policy_step(self, options: RecommendationList) -> None:
         second = self.simulation.second
@@ -184,8 +322,12 @@ class _LiveRun:
             self.recommendations()
         elif action == "decide":
             self.decide(operation["key"], DecisionCreate.model_validate(operation["body"]))
+        elif action == "send_command":
+            self.send_command(DriverCommandCreate.model_validate(operation["body"]))
+        elif action == "acknowledge":
+            self.dispatch.acknowledge(self.simulation.second, operation["decision_id"], operation["vehicle_id"])
         elif action == "fail":
-            self.simulation.finish_commands()
+            self.finish_commands()
             self.transition(RunStatus.failed)
             self.recommendations()
         else:
@@ -277,6 +419,16 @@ class RunService:
             "stops": [(link.stop_id, positions[link.stop_id].longitude, positions[link.stop_id].latitude)
                       for link in route.stop_sequence],
         }
+        if config.transfer is not None:
+            destination = next((line for line in network.routes if line.id == config.transfer.destination_route_id), None)
+            if destination is None or destination.id == route.id or len(destination.stop_sequence) < 2:
+                raise HTTPException(409, "Для сценария не загружена принимающая линия.")
+            inputs["destination"] = {
+                "direction_id": destination.direction_id, "geometry": destination.geometry,
+                "hold_stops": sorted(operating_limits(session, destination, config).hold_stops),
+                "stops": [(link.stop_id, positions[link.stop_id].longitude, positions[link.stop_id].latitude)
+                          for link in destination.stop_sequence],
+            }
         digest = sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         record = RunRecord(
             id=str(uuid4()), scenario_id=body.scenario_id, policy=body.policy.value, seed=body.seed,
@@ -359,7 +511,8 @@ class RunService:
             if current:
                 record.demand_estimates = list(current.values())
             if run.record.status == RunStatus.completed:
-                metrics = run.simulation.metrics(run_id, datetime.now(UTC), run.dispatch.rejection_count())
+                other_lines = (simulation for simulation, _, _ in run.lines.values() if simulation is not run.simulation)
+                metrics = run.simulation.metrics(run_id, datetime.now(UTC), run.dispatch.rejection_count(), *other_lines)
                 session.add(RunMetricsRecord(**metrics.model_dump()))
             return None if automatic else run.snapshot()
 
@@ -399,6 +552,24 @@ class RunService:
             result = run.decide(key, body)
             self._save(session, record, run, after, {"action": "decide", "key": key, "body": body.model_dump()})
             return result
+
+    def send_command(self, run_id: str, body: DriverCommandCreate, session: Session) -> Decision:
+        with self._locked_run(session, run_id) as (record, run):
+            after = run.observations.sequence
+            result, created = run.send_command(body)
+            if created:
+                self._save(session, record, run, after, {"action": "send_command", "body": body.model_dump()})
+            return result
+
+    def acknowledge(self, run_id: str, decision_id: str, vehicle_id: str, session: Session) -> DriverCommand:
+        with self._locked_run(session, run_id) as (record, run):
+            after = run.observations.sequence
+            command, created = run.dispatch.acknowledge(run.simulation.second, decision_id, vehicle_id)
+            if created:
+                self._save(session, record, run, after, {
+                    "action": "acknowledge", "decision_id": decision_id, "vehicle_id": vehicle_id,
+                })
+            return command
 
     def events(self, run_id: str, after: int, limit: int, session: Session) -> EventPage:
         require_run(session, run_id)

@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiClient } from './api/client'
 import { Driver } from './components/Driver'
-import { DecisionPanel } from './components/DecisionPanel'
+import { DispatcherWorkspace } from './components/DispatcherWorkspace'
+import { TrainingDispatcher } from './components/TrainingDispatcher'
+import { trainingTime } from './data/training-lines'
 import { AnalysisCharts, DemoAnalysis } from './components/Analysis'
-import { LiveMap, type MapSelection } from './components/LiveMap'
 import { Comparison } from './components/Comparison'
 import { Experiment } from './components/Experiment'
 import { RunCatalog } from './components/RunCatalog'
 import { RunControls } from './components/RunControls'
 import { useLiveRun } from './data/live-run'
-import { fareSummary, observationSummary, qualityLabels as readingQuality, sourceLabel } from './data/observations'
-import { numeric } from './data/analysis'
 import { decisionTime } from './data/decisions'
 import type { ControlRequest, Run, RunCreate, Snapshot } from './api/types'
 import { createDashboardDataSource, type DashboardBootstrap } from './data/dashboard'
@@ -24,43 +23,6 @@ function StatePanel({ kind, message, retry }: { kind: Exclude<ViewState, 'auto' 
   const content = { loading: ['Загружаем рабочее пространство', 'Проверяем соединение, сценарии и готовность картографических данных.', '…'], empty: ['Данных пока нет', 'Выберите доступный сценарий или дождитесь его публикации сервером.', '○'], error: ['Не удалось загрузить данные', message ?? 'Сервер временно не отвечает. Повторите запрос.', '!'], offline: ['Соединение потеряно', 'Новые данные будут доступны после восстановления связи.', '↯'] }[kind]
   return <div className={`state-panel state-${kind}`} role={kind === 'error' || kind === 'offline' ? 'alert' : 'status'}><span className="status-icon" aria-hidden="true">{content[2]}</span><h2>{content[0]}</h2><p>{content[1]}</p>{kind !== 'loading' && <button className="button secondary" type="button" onClick={retry}>Повторить</button>}{kind === 'loading' && <div className="loading-line" aria-hidden="true" />}</div>
 }
-function DispatcherWorkspace({ data, demo, online, api, runId, snapshot }: {
-  data?: DashboardBootstrap; demo: boolean; online: boolean; api: ApiClient; runId: string; snapshot?: Snapshot
-}) {
-  const [selection, setSelection] = useState<MapSelection | null>(null)
-  const selectObject = useCallback((value: MapSelection) => setSelection(value), [])
-  const vehicle = selection?.kind === 'vehicle' ? snapshot?.vehicles.find((vehicle) => vehicle.vehicle_id === selection.id) : undefined
-  const load = vehicle ? numeric(vehicle.load) : null
-  const lastStop = vehicle && snapshot?.measurements.reduce<Snapshot['measurements'][number] | undefined>((latest, row) => {
-    if (row.vehicle_id !== vehicle.vehicle_id || row.trip_id !== vehicle.trip_id) return latest
-    return !latest || Date.parse(row.arrival_at) >= Date.parse(latest.arrival_at) ? row : latest
-  }, undefined)
-  const fare = fareSummary(lastStop?.observation)
-  const stopName = (id: string) => data?.network.stops.find((stop) => stop.id === id)?.name ?? id
-
-  return <div className="workspace-grid">
-    <section className="map-card" aria-labelledby="map-title">
-      <div className="card-heading"><h2 id="map-title">Карта направления</h2></div>
-      <LiveMap onSelection={selectObject} demo={demo && !runId} snapshot={snapshot} />
-      {vehicle && <div className="map-detail-panel">
-        <h3>Автобус {vehicle.vehicle_id}</h3>
-        <p>{load === null ? 'Загрузка · Нет данных' : `Загрузка · ${load} из ${vehicle.capacity} пасс.`}</p>
-        <p>{lastStop?.observation ? observationSummary(lastStop.observation, vehicle.load)
-          : `Источник: ${sourceLabel(vehicle.load.source)} · Качество: ${readingQuality[vehicle.load.confidence]}`}</p>
-        {vehicle.next_stop_id && <p>Следующая остановка · {stopName(vehicle.next_stop_id)}</p>}
-        {lastStop && <p>{stopName(lastStop.stop_id)} · вошли {numeric(lastStop.boardings) ?? 'Нет данных'} · вышли {numeric(lastStop.alightings) ?? 'Нет данных'}</p>}
-        {fare && <p>{fare}</p>}
-      </div>}
-      {selection && selection.kind !== 'vehicle' && <div className="map-detail-panel" aria-live="polite">
-        <span className={`detail-kind kind-${selection.kind}`}>{selection.kind === 'stop' ? 'Остановка' : selection.kind === 'street' ? 'Улица' : 'Участок'}</span>
-        <h3>{selection.title}</h3><p className="detail-subtitle">{selection.subtitle}</p>
-        <ul>{selection.details.map((detail) => <li key={detail}>{detail}</li>)}</ul>
-      </div>}
-    </section>
-    <DecisionPanel api={api} runId={runId} snapshot={snapshot} demo={demo && !runId} network={data?.network} online={online} />
-  </div>
-}
-
 const apiUrl = import.meta.env.VITE_API_URL || '/api/v1'
 const storageKey = `akzhar-runs:${apiUrl}`
 const qualityLabels = { high: 'Высокое', medium: 'Среднее', low: 'Низкое', insufficient_data: 'Недостаточно данных' }
@@ -127,7 +89,7 @@ export default function App() {
   const runSpeed = run?.speed ?? 1
   const drivesClock = Boolean(run && run.run_mode !== 'automatic')
   useEffect(() => {
-    if (!online || !runId || !drivesClock || observedStatus !== 'running') return
+    if (mode !== 'dispatcher' || !online || !runId || !drivesClock || observedStatus !== 'running') return
     let timer: number | undefined
     const lifetime = new AbortController()
 
@@ -168,7 +130,7 @@ export default function App() {
       lifetime.abort()
       window.clearTimeout(timer)
     }
-  }, [api, drivesClock, online, observedStatus, publish, refresh, runId, runSpeed])
+  }, [api, drivesClock, mode, online, observedStatus, publish, refresh, runId, runSpeed])
   useEffect(() => {
     if (!observedStatus) return
     setRuns((previous) => {
@@ -237,7 +199,10 @@ export default function App() {
   const data = load.kind === 'ready' || load.kind === 'empty' ? load.data : undefined
   const demo = source.kind === 'fixture'
   const retry = () => { setPreview('auto'); setRequestKey((value) => value + 1); refresh() }
-  const showDispatcher = tab === 'dispatcher' && (shown === 'ready' || preview === 'auto')
+  const training = tab === 'dispatcher' && !runId && !demo
+  const showDispatcher = tab === 'dispatcher' && !training && (shown === 'ready' || preview === 'auto')
+  const controls = tab !== 'catalog' && (!demo || runId) && <RunControls key={runId} scenarios={demo ? [] : data?.scenarios.items ?? []} run={run} runId={runId}
+    status={snapshot?.status ?? run?.status} disabled={busy || !online} create={create} selectRun={selectRun} control={control} step={step} />
   function selectMode(next: Mode) {
     setMode(next)
     const url = new URL(window.location.href)
@@ -254,19 +219,18 @@ export default function App() {
         <button type="button" aria-label="Режим Диспетчер" aria-pressed={mode === 'dispatcher'} onClick={() => selectMode('dispatcher')}>Диспетчер</button>
       </nav>
     </header>
-    {mode === 'driver' ? <Driver key={runId} runId={runId} snapshot={snapshot} network={data?.network} online={online} error={error} /> : <>
+    {mode === 'driver' ? <Driver key={runId} api={api} refresh={refresh} runId={runId} snapshot={snapshot} network={data?.network} online={online} error={error} /> : <>
     <header className="topbar">
-      <div className="brand"><h1>Диспетчерская · Ак-Жар</h1></div>
+      <div className="brand"><h1>{tab === 'dispatcher' ? 'На какой линии нужна помощь?' : 'Диспетчерская · Ак-Жар'}</h1></div>
       <div className="header-status">
-        <span className="simulation-badge">Симуляция</span>
-        <div><span>Время сценария · Бишкек</span><strong>{snapshot ? decisionTime(snapshot.simulation_time) : '—'}</strong></div>
-        <div><span>Качество данных</span><strong className="muted-value">{snapshot ? qualityLabels[snapshot.data_quality] : 'Нет данных'}</strong></div>
+        <span className="simulation-badge">{training ? 'Учебный сценарий' : 'Симуляция'}</span>
+        <div><span>Время сценария · Бишкек</span><strong>{training ? trainingTime : snapshot ? decisionTime(snapshot.simulation_time) : '—'}</strong></div>
+        {!training && <div><span>Качество данных</span><strong className="muted-value">{snapshot ? qualityLabels[snapshot.data_quality] : 'Нет данных'}</strong></div>}
       </div>
     </header>
     <main>
       <nav className="tabs" aria-label="Разделы диспетчерской">{tabs.map((item) => <button key={item.id} type="button" className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>{item.label}</button>)}</nav>
-      {tab !== 'catalog' && (!demo || runId) && <RunControls key={runId} scenarios={demo ? [] : data?.scenarios.items ?? []} run={run} runId={runId}
-        status={snapshot?.status ?? run?.status} disabled={busy || !online} create={create} selectRun={selectRun} control={control} step={step} />}
+      {tab !== 'dispatcher' && controls}
       {import.meta.env.DEV && demo && <label className="preview-control"><span>Состояние экрана</span><select value={preview} onChange={(event) => setPreview(event.target.value as ViewState)}>{previewStates.map((state) => <option value={state.id} key={state.id}>{state.label}</option>)}</select></label>}
       {tab !== 'catalog' && runId && <div className="run-connection" role="status">{transportLabels[transport]}</div>}
       {tab !== 'catalog' && (actionError || error && runId) && <p className="run-connection" role="alert">{actionError || error}</p>}
@@ -274,8 +238,25 @@ export default function App() {
         {tab === 'catalog' && <RunCatalog api={api} scenarios={data?.scenarios.items ?? []} online={online}
           openRun={(id) => { selectRun(id); setTab('dispatcher') }}
           openGroup={(id) => { selectGroup(id); setTab('comparison') }} />}
-        {tab === 'dispatcher' && shown !== 'ready' && <StatePanel kind={shown as Exclude<ViewState, 'auto' | 'ready'>} message={load.kind === 'error' ? load.message : undefined} retry={retry} />}
-        {showDispatcher && <DispatcherWorkspace key={runId} data={data} demo={demo} online={online} api={api} runId={runId} snapshot={snapshot} />}
+        {tab === 'dispatcher' && shown !== 'ready' && !training && <StatePanel kind={shown as Exclude<ViewState, 'auto' | 'ready'>} message={load.kind === 'error' ? load.message : undefined} retry={retry} />}
+        {training && <TrainingDispatcher />}
+        {showDispatcher && <DispatcherWorkspace key={runId} data={data} demo={demo} online={online} api={api} runId={runId} run={run} snapshot={snapshot} refresh={refresh} />}
+        {tab === 'dispatcher' && controls && <section className="dispatcher-run-controls" id="dispatcher-runs" aria-labelledby="dispatcher-runs-title">
+          <div className="overview-heading">
+            <h2 id="dispatcher-runs-title">Управление прогоном API</h2>
+            {runId && <button type="button" className="text-button" onClick={() => {
+              setRunId('')
+              setActionError('')
+              const url = new URL(window.location.href)
+              url.searchParams.delete('run_id')
+              url.searchParams.delete('group_id')
+              window.history.replaceState(null, '', url)
+            }}>К учебному сценарию</button>}
+          </div>
+          {training && load.kind === 'error' && <p role="alert">API недоступен. <button className="text-button" type="button" onClick={retry}>Повторить</button></p>}
+          {training && shown === 'offline' && <p role="status">Нет соединения с API.</p>}
+          {controls}
+        </section>}
         {tab === 'analysis' && (import.meta.env.DEV && demo && !runId ? <DemoAnalysis network={data?.network} /> :
           <section className="analysis-workspace run-analysis" aria-labelledby="analysis-title">
             <h2 id="analysis-title">Анализ</h2>
@@ -287,7 +268,7 @@ export default function App() {
           <Comparison api={api} runs={runs} online={online} />
         </>}
       </div>
-      <footer className="page-footer"><span>Источник данных · {demo && !runId ? 'учебный адаптер интерфейса' : 'API проекта'}</span><span>Часовой пояс · Бишкек</span></footer>
+      <footer className="page-footer"><span>Источник данных · {training ? 'учебный сценарий' : demo && !runId ? 'учебный адаптер интерфейса' : 'API проекта'}</span><span>Часовой пояс · Бишкек</span></footer>
     </main>
     </>}
   </div>

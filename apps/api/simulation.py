@@ -87,12 +87,16 @@ class _Bus:
     short_turn: tuple[int, int] | None = None
     hold: tuple[int, int, Callable[[int, bool], None]] | None = None
     release: Callable[[int, bool], None] | None = None
+    holding_until_departure: Callable[[int, bool], None] | None = None
+    transfer: tuple["Simulation", Callable[[int, bool], None]] | None = None
+    removed: bool = False
 
 
 class Simulation:
     def __init__(
         self, config: ScenarioConfig, stops: tuple[tuple[str, float, float], ...],
         seed: int, observations: Observations, geometry: RouteGeometry | None = None,
+        *, vehicle_prefix: str = "bus",
     ) -> None:
         self.second = 0
         self._stops = stops
@@ -109,6 +113,7 @@ class Simulation:
         self._boarded_waits: list[int] = []
         self._overloaded_trips: set[str] = set()
         self._origin_arrivals: list[int] = []
+        self._fleet_changed_at = 0
         self._departures: list[list[int]] = [[] for _ in stops[:-1]]
         self._denials: set[tuple[str, str]] = set()
         self._full_segments: set[tuple[str, str]] = set()
@@ -116,7 +121,7 @@ class Simulation:
         self._cycle = config.cycle_minutes * 60
         self._leg_seconds = max(1, self._cycle // (2 * (len(stops) - 1)))
         self._buses = [
-            _Bus(f"bus-{i + 1:02}", i >= config.active_vehicles)
+            _Bus(f"{vehicle_prefix}-{i + 1:02}", i >= config.active_vehicles)
             for i in range(config.active_vehicles + config.reserve_vehicles)
         ]
         self._order = count()
@@ -168,26 +173,76 @@ class Simulation:
         reasons = dict.fromkeys(self.reserve_block(bus.id) for bus in self._buses if bus.reserve)
         return ". ".join(reason for reason in reasons if reason) or None
 
+    def active_count(self) -> int:
+        return sum(not bus.reserve and not bus.removed for bus in self._buses)
+
     def deployed_count(self) -> int:
-        return sum(not bus.reserve and bus.short_turn is None for bus in self._buses)
+        return sum(not bus.reserve and not bus.removed and bus.short_turn is None for bus in self._buses)
+
+    @property
+    def next_event(self) -> int:
+        return self._calendar[0][0] if self._calendar else DURATION
+
+    def measured_headway(self) -> int | None:
+        if len(self._origin_arrivals) < 2 or self._origin_arrivals[-2] < self._fleet_changed_at:
+            return None
+        return self._origin_arrivals[-1] - self._origin_arrivals[-2]
+
+    def hold_block(self, vehicle_id: str, trip_id: str | None, stop_id: str | None) -> str | None:
+        bus = next((item for item in self._buses if item.id == vehicle_id and not item.removed), None)
+        if (bus is None or not bus.trip or bus.trip != trip_id or bus.next_stop is None
+                or self._stops[bus.next_stop][0] != stop_id or bus.next_stop == len(self._stops) - 1):
+            return "Нет подходящего рейса до указанной остановки."
+        if bus.hold or bus.holding_until_departure or bus.transfer or bus.short_turn:
+            return "У автобуса уже есть незавершённое действие."
+        return None
+
+    def transfer_block(self, vehicle_id: str, trip_id: str | None, minimum: int) -> str | None:
+        bus = next((item for item in self._buses if item.id == vehicle_id and not item.removed), None)
+        if bus is None or bus.reserve or not bus.trip or bus.trip != trip_id:
+            return "Нет подходящего автобуса на рейсе исходной линии."
+        if bus.hold or bus.holding_until_departure or bus.transfer or bus.short_turn:
+            return "У автобуса уже есть незавершённое действие."
+        pending = sum(item.transfer is not None for item in self._buses)
+        if self.deployed_count() - pending <= minimum:
+            return f"На исходной линии должно остаться не менее {minimum} автобусов."
+        return None
+
+    def schedule_transfer(self, command: Command, result: Callable[[int, bool], None],
+                          *, destination: "Simulation", minimum: int) -> bool:
+        if self.transfer_block(command.vehicle_id, command.trip_id, minimum):
+            return False
+        bus = next(item for item in self._buses if item.id == command.vehicle_id and not item.removed)
+        bus.transfer = (destination, result)
+        return True
 
     def dispatch_reserve(self) -> bool:
         ready = self.ready_reserves()
         return bool(ready and self.schedule_command(Command("DISPATCH_RESERVE", ready[0]), lambda *_: None))
 
-    def schedule_command(self, command: Command, result: Callable[[int, bool], None]) -> bool:
+    def schedule_command(self, command: Command, result: Callable[[int, bool], None],
+                         *, complete_hold: bool = False) -> bool:
         if self.second + 1 > DURATION:
             return False
         for index, bus in enumerate(self._buses):
-            if bus.id != command.vehicle_id:
+            if bus.id != command.vehicle_id or bus.removed:
                 continue
             if command.kind == "HOLD":
-                if (not 0 < command.seconds <= HOLD_LIMIT_SECONDS or bus.hold is not None or bus.short_turn is not None or bus.trip != command.trip_id
+                if (not 0 < command.seconds <= HOLD_LIMIT_SECONDS or bus.hold is not None or bus.short_turn is not None
+                        or bus.transfer or bus.holding_until_departure or bus.trip != command.trip_id
                         or bus.next_stop is None or self._stops[bus.next_stop][0] != command.stop_id):
                     return False
-                bus.hold = (bus.next_stop, command.seconds, result)
+                if complete_hold:
+                    def begin(at: int, applied: bool) -> None:
+                        if applied:
+                            bus.holding_until_departure = result
+                        else:
+                            result(at, False)
+                    bus.hold = (bus.next_stop, command.seconds, begin)
+                else:
+                    bus.hold = (bus.next_stop, command.seconds, result)
                 return True
-            if not bus.reserve or self.reserve_block(bus.id) is not None:
+            if command.kind == "TRANSFER" or not bus.reserve or self.reserve_block(bus.id) is not None:
                 return False
             if command.kind == "SHORT_TURN":
                 turn = next((i for i, stop in enumerate(self._stops) if stop[0] == command.stop_id), None)
@@ -205,6 +260,12 @@ class Simulation:
             if bus.hold is not None:
                 bus.hold[2](self.second, False)
                 bus.hold = None
+            if bus.holding_until_departure is not None:
+                bus.holding_until_departure(self.second, False)
+                bus.holding_until_departure = None
+            if bus.transfer is not None:
+                bus.transfer[1](self.second, False)
+                bus.transfer = None
             if bus.release is not None:
                 bus.release(self.second, False)
                 bus.release = None
@@ -329,6 +390,9 @@ class Simulation:
     def _depart(self, index: int) -> None:
         bus = self._buses[index]
         assert bus.trip is not None
+        if bus.holding_until_departure is not None:
+            bus.holding_until_departure(self.second, True)
+            bus.holding_until_departure = None
         if bus.short_turn is None:
             self._departures[bus.stop].append(self.second)
         if len(bus.onboard) == self._config.capacity:
@@ -341,6 +405,16 @@ class Simulation:
         bus = self._buses[index]
         self._served_bus_seconds += self.second - bus.trip_start
         bus.trip = None
+        if bus.transfer is not None:
+            destination, result = bus.transfer
+            bus.transfer = None
+            bus.removed = True
+            self._fleet_changed_at = self.second
+            destination._fleet_changed_at = self.second
+            incoming = _Bus(bus.id, False, trip_count=bus.trip_count, release=result)
+            destination._buses.append(incoming)
+            destination._schedule(self.second, "start", len(destination._buses) - 1)
+            return
         if bus.short_turn is not None:
             self._schedule(self.second + bus.short_turn[1], "reserve_ready", index)
         else:
@@ -355,6 +429,8 @@ class Simulation:
     def gps(self) -> tuple[GpsReading, ...]:
         readings = []
         for bus in self._buses:
+            if bus.removed:
+                continue
             if bus.trip is None:
                 readings.append(GpsReading(bus.id, None, None, None, None))
                 continue
@@ -409,25 +485,26 @@ class Simulation:
             "false_capacity_alerts": len(alerts - self._denials),
         }
 
-    def metrics(self, run_id: str, completed_at: datetime, rejections: int) -> RunMetrics:
-        if self.second != DURATION:
+    def metrics(self, run_id: str, completed_at: datetime, rejections: int, *other_lines: "Simulation") -> RunMetrics:
+        lines = (self, *other_lines)
+        if any(line.second != DURATION for line in lines):
             raise ValueError("Метрики доступны после завершения прогона")
-        waits = sorted([
-            *self._boarded_waits,
-            *(DURATION - p.second for queue in self._queues for p in queue),
-        ])
-        headways = sorted(b - a for a, b in zip(self._origin_arrivals, self._origin_arrivals[1:]))
-        bus_seconds = self._served_bus_seconds + sum(
-            DURATION - bus.trip_start for bus in self._buses if bus.trip is not None
+        waits = sorted(
+            [wait for line in lines for wait in line._boarded_waits]
+            + [DURATION - p.second for line in lines for queue in line._queues for p in queue]
         )
+        headways = sorted(b - a for line in lines for a, b in zip(line._origin_arrivals, line._origin_arrivals[1:]))
+        bus_seconds = sum(line._served_bus_seconds for line in lines) + sum(
+            DURATION - bus.trip_start for line in lines for bus in line._buses if bus.trip is not None
+        )
+        attempts = sum(len(line._first_attempted) for line in lines)
         return RunMetrics(
             run_id=run_id, completed_at=completed_at,
             mean_wait_minutes=mean(waits) / 60 if waits else 0,
             p90_wait_minutes=waits[ceil(0.9 * len(waits)) - 1] / 60 if waits else 0,
-            missed_first_boarding_ratio=self._missed_first / len(self._first_attempted)
-            if self._first_attempted else 0,
+            missed_first_boarding_ratio=sum(line._missed_first for line in lines) / attempts if attempts else 0,
             passenger_wait_minutes=sum(waits) / 60,
-            overloaded_trip_count=len(self._overloaded_trips),
+            overloaded_trip_count=sum(len(line._overloaded_trips) for line in lines),
             mean_headway_minutes=mean(headways) / 60 if headways else 0,
             p95_headway_minutes=headways[ceil(0.95 * len(headways)) - 1] / 60 if headways else 0,
             bus_hours=bus_seconds / 3600,

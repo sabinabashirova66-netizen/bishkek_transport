@@ -158,6 +158,7 @@ class VehicleState(BaseModel):
     capacity: int = Field(gt=0)
     next_stop_id: str | None = None
     stopped_at_id: str | None = None
+    route_id: str | None = None
 
 
 class Observation(BaseModel):
@@ -197,6 +198,7 @@ class Alert(BaseModel):
     kind: Literal["HEADWAY_IRREGULARITY", "CAPACITY_RISK", "DATA_QUALITY"]
     severity: Literal["info", "warning", "critical"]
     message: str
+    stop_id: str | None = None
     evidence_ids: list[str]
 
 
@@ -205,6 +207,36 @@ class DriverHold(BaseModel):
     vehicle_id: str
     stop_id: str
     seconds: int = Field(gt=0)
+
+
+class DriverCommandCreate(BaseModel):
+    kind: Literal["HOLD", "TRANSFER"]
+    vehicle_id: str = Field(min_length=1, max_length=80)
+    trip_id: str = Field(min_length=1, max_length=100)
+    stop_id: str = Field(min_length=1, max_length=80)
+
+
+class DriverCommand(DriverCommandCreate):
+    id: str
+    seconds: int
+    source_route_id: str | None = None
+    destination_route_id: str | None = None
+    acknowledged_at: datetime | None = None
+    execution_status: Literal["pending", "applied", "failed"]
+
+
+class CommandAvailability(BaseModel):
+    vehicle_id: str
+    hold_stop_id: str | None = None
+    hold_reason: str | None = None
+    transfer_reason: str | None = None
+
+
+class LineState(BaseModel):
+    route_id: str
+    active_vehicle_count: int
+    target_headway_seconds: float | None
+    measured_headway_seconds: int | None
 
 
 class Snapshot(BaseModel):
@@ -219,7 +251,14 @@ class Snapshot(BaseModel):
     data_quality: Confidence
     route_id: str | None = None
     target_headway_seconds: float | None = None
+    active_vehicle_count: int | None = Field(default=None, ge=0)
+    available_reserve_count: int | None = Field(default=None, ge=0)
     driver_holds: list[DriverHold] = Field(default_factory=list)
+    driver_commands: list[DriverCommand] = Field(default_factory=list)
+    lines: list[LineState] = Field(default_factory=list)
+    command_availability: list[CommandAvailability] = Field(default_factory=list)
+    transfer_stop_id: str | None = None
+    transfer_destination_route_id: str | None = None
 
 
 class Forecast(BaseModel):
@@ -234,7 +273,7 @@ class Recommendation(BaseModel):
     run_id: str
     kind: Literal[
         "NO_ACTION", "HOLD", "DISPATCH_RESERVE", "PLAN_FREQUENCY_CHANGE",
-        "SHORT_TURN", "PLAN_FEEDER"
+        "SHORT_TURN", "PLAN_FEEDER", "TRANSFER"
     ]
     status: Literal["available", "unavailable", "expired", "decided"]
     reason: str

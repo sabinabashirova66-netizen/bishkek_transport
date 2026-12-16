@@ -1,6 +1,7 @@
 """Install the B2 corridor and the interactive A7 scenarios."""
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -12,7 +13,7 @@ from apps.api.models import (
     ScenarioRecord, StopRecord,
 )
 from apps.api.route_geometry import RouteGeometry
-from apps.api.scenario_config import ScenarioConfig
+from apps.api.scenario_config import ScenarioConfig, TransferConfig
 from apps.api.schemas import Network
 from apps.api.seed import insert_once, seed
 
@@ -92,11 +93,48 @@ def install_corridor(session: Session, network: Network) -> None:
         )
 
 
+def install_transfer_training(session: Session, network: Network) -> None:
+    """Split the study corridor into two simulated lines sharing a terminal."""
+    corridor = network.routes[0]
+    point = "stop-vitebskaya"
+    split = next(i for i, link in enumerate(corridor.stop_sequence) if link.stop_id == point)
+    features = json.loads(MAP_FILE.with_name("stops.geojson").read_text())["features"]
+    vertex = next(row["properties"]["route_vertex"] for row in features if row["properties"]["id"] == point)
+    assert corridor.geometry is not None
+    coordinates = corridor.geometry["coordinates"]
+    source, destination = "route-31u-training", "route-32u-training"
+    for route_id, name, links, path in (
+        (source, "31У", corridor.stop_sequence[:split + 1], coordinates[:vertex + 1]),
+        (destination, "32У", corridor.stop_sequence[split:], coordinates[vertex:]),
+    ):
+        direction_id = f"{route_id}-outbound"
+        insert_once(session, RouteRecord, id=route_id, network_id=network.version, name=name, provenance="scenario")
+        insert_once(session, DirectionRecord, id=direction_id, route_id=route_id,
+                    geometry={"type": "LineString", "coordinates": path})
+        for index, link in enumerate(links, 1):
+            insert_once(session, RouteStopRecord, direction_id=direction_id, sequence=index, stop_id=link.stop_id)
+
+    for scenario_id, title, stop in (
+        ("dispatch-transfer", "Две линии · перевод на Витебской", point),
+        ("dispatch-no-transfer-point", "Две линии · точка перехода не согласована", None),
+    ):
+        config = ScenarioConfig(
+            status="illustrative", version="dispatch-v1", route_id=source,
+            capacity=35, demand_passengers_per_hour=110, cycle_minutes=12, active_vehicles=3,
+            reserve_vehicles=0, planning_load_ratio=0.85, traffic_jitter_seconds=0,
+            transfer=TransferConfig(destination_route_id=destination, stop_id=stop, minimum_source_vehicles=2,
+                                    destination_vehicles=2, destination_cycle_minutes=16, destination_demand=480),
+        )
+        insert_once(session, ScenarioRecord, id=scenario_id, title=title, description=DESCRIPTION,
+                    route_id=source, config=config.model_dump())
+
+
 def main() -> None:
     network = Network.model_validate_json(MAP_FILE.read_bytes())
     seed()
     with SessionLocal.begin() as session:
         install_corridor(session, network)
+        install_transfer_training(session, network)
 
 
 if __name__ == "__main__":

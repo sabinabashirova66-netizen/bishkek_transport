@@ -19,7 +19,7 @@ from apps.api.run_catalog import page
 from apps.api.runs import TERMINAL, RunInputError, RunService, require_run
 from apps.api.schemas import (
     AdvanceRequest, ApiError, Comparison, ComparisonCreate, ControlRequest,
-    Decision, DecisionCreate, DemandEstimate, EventPage, ExperimentCreate, ExperimentGroup, Health, Network,
+    Decision, DecisionCreate, DriverCommand, DriverCommandCreate, DemandEstimate, EventPage, ExperimentCreate, ExperimentGroup, Health, Network,
     RecommendationList, Run, RunCreate, RunMetrics, RunPage, RunStatus, ScenarioCatalog, Snapshot,
 )
 
@@ -220,6 +220,20 @@ def recommendations(run_id: str) -> RecommendationList:
 def decision(run_id: str, body: DecisionCreate, idempotency_key: str = Header(alias="Idempotency-Key")) -> Decision:
     with SessionLocal() as session:
         return run_service.decide(run_id, idempotency_key, body, session)
+
+
+@app.post("/api/v1/runs/{run_id}/driver-commands", response_model=Decision, status_code=201,
+          responses=ERRORS, tags=["decisions"])
+def send_driver_command(run_id: str, body: DriverCommandCreate) -> Decision:
+    with SessionLocal() as session:
+        return run_service.send_command(run_id, body, session)
+
+
+@app.put("/api/v1/runs/{run_id}/driver-commands/{decision_id}/receipt/{vehicle_id}", response_model=DriverCommand,
+         responses=ERRORS, tags=["decisions"])
+def acknowledge_driver_command(run_id: str, decision_id: str, vehicle_id: str) -> DriverCommand:
+    with SessionLocal() as session:
+        return run_service.acknowledge(run_id, decision_id, vehicle_id, session)
 
 
 @app.get("/api/v1/runs/{run_id}/events", response_model=EventPage, responses={**PENDING, **ERRORS}, tags=["runs"])

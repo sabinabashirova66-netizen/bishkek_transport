@@ -11,6 +11,7 @@ export function useLiveRun(api: ApiClient, runId: string, online: boolean) {
   const update = useRef<() => void>()
   const latest = snapshot?.run_id === runId ? snapshot : undefined
   const terminal = latest?.status === 'completed' || latest?.status === 'failed'
+  const settled = terminal && !latest?.driver_commands?.some((command) => !command.acknowledged_at)
 
   const publish = useCallback((next: Snapshot) => {
     if (next.run_id !== runId) return
@@ -20,7 +21,7 @@ export function useLiveRun(api: ApiClient, runId: string, online: boolean) {
   const refresh = useCallback(() => update.current?.(), [])
 
   useEffect(() => {
-    if (!runId || !online || terminal) return
+    if (!runId || !online || settled) return
     const controller = new AbortController()
     let pending = false
     let dirty = true
@@ -52,7 +53,7 @@ export function useLiveRun(api: ApiClient, runId: string, online: boolean) {
     update.current = () => { dirty = true; void sync() }
     void sync()
     const timer = window.setInterval(() => { void sync() }, 500)
-    const stream = typeof EventSource === 'undefined' ? undefined : new EventSource(api.streamUrl(runId))
+    const stream = terminal || typeof EventSource === 'undefined' ? undefined : new EventSource(api.streamUrl(runId))
     if (!stream) setTransport('polling')
     if (stream) {
       stream.onopen = () => {
@@ -84,7 +85,7 @@ export function useLiveRun(api: ApiClient, runId: string, online: boolean) {
       window.clearInterval(timer)
       stream?.close()
     }
-  }, [api, online, publish, runId, terminal])
+  }, [api, online, publish, runId, settled, terminal])
 
-  return { snapshot: latest, publish, refresh, error, transport: terminal ? 'finished' as const : online ? transport : 'offline' as const }
+  return { snapshot: latest, publish, refresh, error, transport: settled ? 'finished' as const : online ? transport : 'offline' as const }
 }

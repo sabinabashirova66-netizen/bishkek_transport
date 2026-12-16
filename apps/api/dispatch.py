@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import datetime
+from typing import Literal
 from uuid import UUID, uuid5
 
 from fastapi import HTTPException
@@ -11,7 +13,9 @@ from apps.api.estimator import timestamp
 from apps.api.models import DecisionRecord, RecommendationRecord
 from apps.api.observations import Observations
 from apps.api.recommender import Command, Option
-from apps.api.schemas import Decision, DecisionCreate, DriverHold, RecommendationList, RunEvent, VehicleState
+from apps.api.schemas import (
+    Decision, DecisionCreate, DriverCommand, DriverHold, RecommendationList, RunEvent, VehicleState,
+)
 
 
 class Dispatch:
@@ -21,6 +25,44 @@ class Dispatch:
         self._current: dict[str, Option] = {}
         self._options: dict[str, Option] = {}
         self._decisions: dict[str, tuple[DecisionCreate, Decision, Decision]] = {}
+        self._acknowledged: dict[str, datetime] = {}
+
+    def register(self, second: int, option: Option) -> None:
+        item = option.recommendation
+        self._options[item.id] = option
+        self._observations.event(second, "RECOMMENDATION_CREATED", {
+            "recommendation_id": item.id, "kind": item.kind, "status": item.status,
+        })
+
+    def driver_commands(self) -> list[DriverCommand]:
+        commands = []
+        for body, _, decision in reversed(self._decisions.values()):
+            status = decision.execution_status
+            command = self._options[body.recommendation_id].command
+            if (body.actor.startswith("policy:") or status == "not_applicable" or command is None
+                    or command.stop_id is None or command.trip_id is None or command.kind not in {"HOLD", "TRANSFER"}):
+                continue
+            kind: Literal["HOLD", "TRANSFER"] = "HOLD" if command.kind == "HOLD" else "TRANSFER"
+            commands.append(DriverCommand(
+                id=decision.id, kind=kind, stop_id=command.stop_id, trip_id=command.trip_id,
+                vehicle_id=command.vehicle_id, seconds=command.seconds, execution_status=status,
+                source_route_id=command.source_route_id, destination_route_id=command.destination_route_id,
+                acknowledged_at=self._acknowledged.get(decision.id),
+            ))
+        return commands
+
+    def acknowledge(self, second: int, decision_id: str, vehicle_id: str) -> tuple[DriverCommand, bool]:
+        command = next((item for item in self.driver_commands()
+                        if item.id == decision_id and item.vehicle_id == vehicle_id), None)
+        if command is None:
+            raise HTTPException(404, "Команда для этого автобуса не найдена.")
+        if command.acknowledged_at is not None:
+            return command, False
+        command.acknowledged_at = self._acknowledged[decision_id] = timestamp(second)
+        self._observations.event(second, "DRIVER_COMMAND_ACKNOWLEDGED", {
+            "decision_id": decision_id, "vehicle_id": vehicle_id,
+        })
+        return command, True
 
     def refresh(self, second: int, options: list[Option]) -> RecommendationList:
         now = timestamp(second)
@@ -41,10 +83,8 @@ class Dispatch:
         for new_option in incoming.values():
             new = new_option.recommendation
             new.id = str(uuid5(UUID(self._run_id), f"recommendation:{self._observations.sequence + 1}"))
-            self._current[new.kind] = self._options[new.id] = new_option
-            self._observations.event(second, "RECOMMENDATION_CREATED", {
-                "recommendation_id": new.id, "kind": new.kind, "status": new.status,
-            })
+            self._current[new.kind] = new_option
+            self.register(second, new_option)
         items = {option.recommendation.id: option.recommendation for option in self._current.values()}
         items.update((key, option.recommendation) for key, option in self._options.items()
                      if option.recommendation.status == "decided")
@@ -74,17 +114,20 @@ class Dispatch:
             reason=body.reason, actor=body.actor, decided_at=timestamp(second), execution_status="not_applicable",
         )
 
+        command = option.command
+
         def executed(at: int, applied: bool) -> None:
             decision.execution_status = "applied" if applied else "failed"
             self._observations.event(at, "DECISION_EXECUTION", {
                 "decision_id": decision.id, "recommendation_id": item.id,
                 "execution_status": decision.execution_status,
-                "vehicle_id": option.command.vehicle_id if option.command else None,
-                "stop_id": option.command.stop_id if option.command else None,
+                "vehicle_id": command.vehicle_id if command else None,
+                "stop_id": command.stop_id if command else None,
+                "source_route_id": command.source_route_id if command else None,
+                "destination_route_id": command.destination_route_id if command else None,
                 "message": "Действие выполнено." if applied else "Действие не выполнено до конца прогона.",
             })
 
-        command = option.command
         if body.choice == "accept" and command is not None:
             if not schedule(command, executed):
                 raise HTTPException(409, "Рейс или резервная машина больше недоступны.")
@@ -95,6 +138,8 @@ class Dispatch:
         self._observations.event(second, "DECISION_RECORDED", {
             "decision_id": decision.id, "recommendation_id": item.id, "choice": decision.choice,
             "execution_status": decision.execution_status, "actor": decision.actor, "reason": decision.reason,
+            "source_route_id": command.source_route_id if command else None,
+            "destination_route_id": command.destination_route_id if command else None,
             "kind": item.kind, "vehicle_id": command.vehicle_id if command else None,
             "stop_id": command.stop_id if command else None, "seconds": command.seconds if command else None,
         })

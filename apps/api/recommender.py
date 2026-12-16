@@ -39,11 +39,13 @@ class Fleet:
 
 @dataclass(frozen=True)
 class Command:
-    kind: Literal["HOLD", "DISPATCH_RESERVE", "SHORT_TURN"]
+    kind: Literal["HOLD", "DISPATCH_RESERVE", "SHORT_TURN", "TRANSFER"]
     vehicle_id: str
     stop_id: str | None = None
     trip_id: str | None = None
     seconds: int = 0
+    source_route_id: str | None = None
+    destination_route_id: str | None = None
 
 
 @dataclass(frozen=True)

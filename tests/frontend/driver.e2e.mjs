@@ -37,7 +37,7 @@ async function waitForConfirmationEnabled() {
 
 try {
   await page.goto('/')
-  await page.getByRole('heading', { name: 'Карта направления' }).waitFor()
+  await page.getByRole('heading', { name: 'Карта линий' }).waitFor()
   await page.locator('.live-map canvas').waitFor()
   await page.getByLabel('Сценарий', { exact: true }).waitFor()
   await button('Сравнение').click()
@@ -87,7 +87,7 @@ try {
   assert.match(await page.locator('.driver-interval dd').first().innerText(), /4мин 00с/)
   const observed = snapshot.vehicles.find((bus) => bus.vehicle_id === command.vehicle_id)
   const network = await request('/network')
-  await exact(network.stops.find((stop) => stop.id === observed.next_stop_id).name).waitFor()
+  await page.locator('.driver-stop').getByText(network.stops.find((stop) => stop.id === observed.next_stop_id).name, { exact: true }).waitFor()
   await button('Открыть').click()
   assert.equal(await confirm().isDisabled(), true)
   let stopped = false

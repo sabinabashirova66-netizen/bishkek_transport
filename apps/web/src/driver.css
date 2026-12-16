@@ -107,3 +107,14 @@
 .driver-dialog h2 { font-size: clamp(26px, 8vw, 36px); letter-spacing: -.025em; line-height: 1.12; }
 .driver-command-stop { font-size: 19px; font-weight: 750; overflow-wrap: anywhere; }
 .driver-local-note { color: var(--driver-muted); font-size: 13px; }
+
+.driver-command-entry {
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px solid currentColor;
+}
+
+.driver-command-entry h3 {
+  margin: 0;
+  font-size: 1rem;
+}

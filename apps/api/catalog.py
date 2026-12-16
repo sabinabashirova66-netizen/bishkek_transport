@@ -96,6 +96,8 @@ def operating_limits(session: Session, route: Route, config: ScenarioConfig) -> 
     hold_stops = frozenset({
         "akzhar-ibraimova-provisional": ("stop-intermediate-provisional",),
         "direction-akzhar-to-ibraimova": ("stop-akzhar-3rd-street",),
+        "route-31u-training-outbound": ("stop-akzhar-3rd-street", "stop-elebesova-north"),
+        "route-32u-training-outbound": ("stop-fere", "stop-shkolnaya"),
     }.get(route.direction_id, ())) if route.provenance == "scenario" else frozenset()
     return OperatingLimits(
         stops, config.capacity, config.cycle_minutes, config.planning_load_ratio, hold_stops, tuple(turnbacks),

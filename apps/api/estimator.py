@@ -315,7 +315,7 @@ class Estimator:
                 id=f"a3-capacity-{stop_id}-{trips[-1]}", kind="CAPACITY_RISK", severity="warning",
                 message=("Два последовательных заполненных рейса; возможен необслуженный спрос."
                          if len(trips) == 2 else "Автобус заполнен; возможен необслуженный спрос."),
-                evidence_ids=list(trips),
+                stop_id=stop_id, evidence_ids=list(trips),
             )
             for stop_id, trips in sorted(self._full_streak.items())
             if trips and now - self._latest_stop[stop_id].arrival_at < WINDOW

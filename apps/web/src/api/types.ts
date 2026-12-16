@@ -31,12 +31,39 @@ export interface Observation {
 export interface Scenario { id: string; title: string; description: string; route_id: string; time_zone?: 'Asia/Bishkek'; config_version: string; illustrative?: boolean; parameter_labels?: Record<string, string>; defaults?: RunSettings }
 export interface ScenarioCatalog { items: Scenario[] }
 export interface DataValue { value?: number | null; unit: string; status: ValueStatus; confidence: Confidence; source?: string | null; observed_at?: string | null; lower?: number | null; upper?: number | null; censored?: boolean }
-export interface VehicleState { vehicle_id: string; trip_id?: string | null; position?: Position | null; position_quality: Confidence; load: DataValue; capacity: number; next_stop_id?: string | null; stopped_at_id?: string | null }
+export interface VehicleState { vehicle_id: string; trip_id?: string | null; position?: Position | null; position_quality: Confidence; load: DataValue; capacity: number; next_stop_id?: string | null; stopped_at_id?: string | null; route_id?: string | null }
 export interface StopMeasurement { vehicle_id: string; trip_id: string; stop_id: string; arrival_at: string; boardings: DataValue; alightings: DataValue; load_after: DataValue; headway_minutes: DataValue; observation?: Observation | null }
 export interface DemandEstimate { stop_id: string; direction_id: string; window_start: string; window_end: string; passengers_per_hour: DataValue; sample_count: number; basis: string }
-export interface Alert { id: string; kind: 'HEADWAY_IRREGULARITY' | 'CAPACITY_RISK' | 'DATA_QUALITY'; severity: 'info' | 'warning' | 'critical'; message: string; evidence_ids: string[] }
+export interface Alert { id: string; kind: 'HEADWAY_IRREGULARITY' | 'CAPACITY_RISK' | 'DATA_QUALITY'; severity: 'info' | 'warning' | 'critical'; message: string; stop_id?: string | null; evidence_ids: string[] }
 export interface DriverHold { id: string; vehicle_id: string; stop_id: string; seconds: number }
-export interface Snapshot { run_id: string; sequence: number; status: RunStatus; simulation_time: string; vehicles: VehicleState[]; measurements: StopMeasurement[]; estimates: DemandEstimate[]; alerts: Alert[]; data_quality: Confidence; route_id?: string | null; target_headway_seconds?: number | null; driver_holds?: DriverHold[] }
+export interface DriverCommandCreate { kind: 'HOLD' | 'TRANSFER'; vehicle_id: string; trip_id: string; stop_id: string }
+export interface DriverCommand extends DriverCommandCreate {
+  id: string
+  seconds: number
+  source_route_id?: string | null
+  destination_route_id?: string | null
+  acknowledged_at?: string | null
+  execution_status: 'pending' | 'applied' | 'failed'
+}
+export interface CommandAvailability {
+  vehicle_id: string
+  hold_stop_id?: string | null
+  hold_reason?: string | null
+  transfer_reason?: string | null
+}
+export interface LineState {
+  route_id: string
+  active_vehicle_count: number
+  target_headway_seconds: number | null
+  measured_headway_seconds: number | null
+}
+export interface Snapshot { run_id: string; sequence: number; status: RunStatus; simulation_time: string; vehicles: VehicleState[]; measurements: StopMeasurement[]; estimates: DemandEstimate[]; alerts: Alert[]; data_quality: Confidence; route_id?: string | null; target_headway_seconds?: number | null; active_vehicle_count?: number | null; available_reserve_count?: number | null; driver_holds?: DriverHold[]
+  driver_commands?: DriverCommand[]
+  lines?: LineState[]
+  command_availability?: CommandAvailability[]
+  transfer_stop_id?: string | null
+  transfer_destination_route_id?: string | null
+}
 export interface RunCreate { scenario_id: string; policy: Policy; seed: number; run_mode?: 'manual'; overrides?: Record<string, string | number | boolean> }
 export interface Run extends Omit<RunCreate, 'run_mode'> { run_mode?: 'manual' | 'automatic'; observation_mode?: ObservationMode; fare_miss_rate?: number; id: string; status: RunStatus; created_at: string; simulation_time?: string | null; model_version: string; config_version: string; manifest_hash?: string | null; speed?: number }
 export type RunMode = 'manual' | 'automatic'
@@ -56,7 +83,7 @@ export interface RunPage { items: CatalogRun[]; next_after: string | null }
 export interface AdvanceRequest { simulation_seconds: number }
 export interface ControlRequest { action: 'run' | 'pause' | 'resume'; speed?: number | null }
 export interface Forecast { headway_minutes?: DataValue | null; load_ratio?: DataValue | null; capacity_risk?: DataValue | null; in_vehicle_delay_minutes?: DataValue | null }
-export interface Recommendation { id: string; run_id: string; kind: 'NO_ACTION' | 'HOLD' | 'DISPATCH_RESERVE' | 'PLAN_FREQUENCY_CHANGE' | 'SHORT_TURN' | 'PLAN_FEEDER'; status: 'available' | 'unavailable' | 'expired' | 'decided'; reason: string; evidence_ids: string[]; forecast?: Forecast | null; constraints: string[]; unavailable_reason?: string | null; calculation_version: string; expires_at: string }
+export interface Recommendation { id: string; run_id: string; kind: 'NO_ACTION' | 'HOLD' | 'DISPATCH_RESERVE' | 'PLAN_FREQUENCY_CHANGE' | 'SHORT_TURN' | 'PLAN_FEEDER' | 'TRANSFER'; status: 'available' | 'unavailable' | 'expired' | 'decided'; reason: string; evidence_ids: string[]; forecast?: Forecast | null; constraints: string[]; unavailable_reason?: string | null; calculation_version: string; expires_at: string }
 export interface RecommendationList { items: Recommendation[] }
 export interface DecisionCreate { recommendation_id: string; choice: 'accept' | 'reject'; reason?: string | null; actor: string }
 export interface Decision extends DecisionCreate { id: string; run_id: string; decided_at: string; execution_status: 'not_applicable' | 'pending' | 'applied' | 'failed' }

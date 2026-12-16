@@ -152,3 +152,5 @@ git clone --branch main https://github.com/sabinabashirova66-netizen/bishkek_tra
 cd bishkek_transport
 git switch -c b/b1
 ```
+
+Пошаговая демонстрация удержания и перевода между линиями в двух вкладках описана в [сценарии для защиты](docs/DISPATCH_COMMANDS_DEMO.md).

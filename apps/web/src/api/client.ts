@@ -1,4 +1,4 @@
-import type { AdvanceRequest, Comparison, ComparisonCreate, ControlRequest, Decision, DecisionCreate, EventPage, ExperimentCreate, ExperimentGroup, Health, Network, RecommendationList, Run, RunCreate, RunFilters, RunMetrics, RunPage, ScenarioCatalog, Snapshot } from './types'
+import type { AdvanceRequest, Comparison, ComparisonCreate, ControlRequest, Decision, DecisionCreate, DriverCommand, DriverCommandCreate, EventPage, ExperimentCreate, ExperimentGroup, Health, Network, RecommendationList, Run, RunCreate, RunFilters, RunMetrics, RunPage, ScenarioCatalog, Snapshot } from './types'
 
 export class ApiClientError extends Error {
   constructor(message: string, public readonly status: number, public readonly code = 'HTTP_ERROR', public readonly details?: Record<string, unknown> | null) { super(message) }
@@ -43,6 +43,10 @@ export class ApiClient {
   snapshot = (runId: string, signal?: AbortSignal) => this.request<Snapshot>(`/runs/${encodeURIComponent(runId)}/snapshot`, { signal })
   recommendations = (runId: string) => this.request<RecommendationList>(`/runs/${encodeURIComponent(runId)}/recommendations`)
   decide = (runId: string, body: DecisionCreate, idempotencyKey: string) => this.request<Decision>(`/runs/${encodeURIComponent(runId)}/decisions`, this.json('POST', body, { 'Idempotency-Key': idempotencyKey }))
+  sendCommand = (runId: string, body: DriverCommandCreate) =>
+    this.request<Decision>(`/runs/${encodeURIComponent(runId)}/driver-commands`, this.json('POST', body))
+  acknowledgeCommand = (runId: string, id: string, vehicleId: string) =>
+    this.request<DriverCommand>(`/runs/${encodeURIComponent(runId)}/driver-commands/${encodeURIComponent(id)}/receipt/${encodeURIComponent(vehicleId)}`, { method: 'PUT' })
   events = (runId: string, after = 0, limit = 100, signal?: AbortSignal) => this.request<EventPage>(`/runs/${encodeURIComponent(runId)}/events?after=${after}&limit=${limit}`, { signal })
   metrics = (runId: string) => this.request<RunMetrics>(`/runs/${encodeURIComponent(runId)}/metrics`)
   compare = (body: ComparisonCreate) => this.request<Comparison>('/comparisons', this.json('POST', body))

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraint
 Mode = Literal["door", "fare_complete", "fare_partial", "sensor_failure"]
 
 DomainId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)]
-SCENARIO_ONLY = {"version", "status", "route_id", "reserve_constraints"}
+SCENARIO_ONLY = {"version", "status", "route_id", "reserve_constraints", "transfer"}
 
 
 class ReserveVehicleConfig(BaseModel):
@@ -29,6 +29,16 @@ class ReserveConstraints(BaseModel):
     require_driver: bool = False
 
 
+class TransferConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    destination_route_id: DomainId
+    stop_id: DomainId | None = None
+    minimum_source_vehicles: PositiveInt
+    destination_vehicles: PositiveInt
+    destination_cycle_minutes: PositiveInt
+    destination_demand: PositiveInt
+
+
 class ScenarioConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -48,6 +58,7 @@ class ScenarioConfig(BaseModel):
     observation_mode: Mode = "door"
     fare_miss_rate: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
     reserve_constraints: ReserveConstraints | None = None
+    transfer: TransferConfig | None = None
 
     @model_validator(mode="after")
     def validate_rate(self) -> "ScenarioConfig":

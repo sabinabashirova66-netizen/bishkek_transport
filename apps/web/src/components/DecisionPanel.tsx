@@ -30,11 +30,11 @@ function Metric({ label, value }: { label: string; value?: DataValue | null }) {
   </div>
 }
 
-function Evidence({ ids, snapshot, network, alert }: { ids: string[]; snapshot?: Snapshot; network?: Network; alert?: Alert }) {
+function Evidence({ ids, snapshot, network, alert, expanded }: { expanded?: boolean; ids: string[]; snapshot?: Snapshot; network?: Network; alert?: Alert }) {
   const linked = snapshot ? linkedEvidence(ids, snapshot) : undefined
   const stops = new Map(network?.stops.map(({ id, name }) => [id, name]))
   const kind = alert?.kind
-  return <details className="decision-evidence">
+  return <details className="decision-evidence" open={expanded}>
     <summary>Доказательства</summary>
     {!linked && <p>Снимок недоступен. Проверьте состояние загрузки.</p>}
     {linked && <>
@@ -90,28 +90,38 @@ function Option({ item, status, disabled, confirm }: OptionProps) {
   </article>
 }
 
-export function DecisionOptions({ items, snapshot, network, statusOf, disabled, confirm }: {
-  items: Recommendation[]; snapshot?: Snapshot; network?: Network; statusOf: StatusOf; disabled: boolean; confirm: OptionProps['confirm']
+export function DecisionOptions({ items, snapshot, network, statusOf, disabled, confirm, selectedAlertId }: {
+  selectedAlertId?: string; items: Recommendation[]; snapshot?: Snapshot; network?: Network; statusOf: StatusOf; disabled: boolean; confirm: OptionProps['confirm']
 }) {
   const alerts = snapshot?.alerts ?? []
-  const linked = new Set<string>()
+  const optionsByAlert = new Map<string, Recommendation[]>()
+  const unlinked: Recommendation[] = []
+  for (const item of items) {
+    const direct = alerts.find((alert) => item.evidence_ids.includes(alert.id))
+    const capacityAlerts = item.kind === 'DISPATCH_RESERVE' || item.kind === 'SHORT_TURN'
+      ? alerts.filter((alert) => alert.kind === 'CAPACITY_RISK' && alert.evidence_ids.some((id) => item.evidence_ids.includes(id)))
+      : []
+    const alert = direct ?? capacityAlerts.find((entry) => entry.id === selectedAlertId) ?? capacityAlerts[0]
+    if (alert) optionsByAlert.set(alert.id, [...(optionsByAlert.get(alert.id) ?? []), item])
+    else unlinked.push(item)
+  }
   const renderOption = (item: Recommendation) => <Option key={item.id} item={item} status={statusOf(item)} disabled={disabled} confirm={confirm} />
 
   return <>
     {alerts.map((alert) => {
-      const options = items.filter((item) => item.evidence_ids.includes(alert.id))
-      options.forEach((item) => linked.add(item.id))
-      return <section className="decision-problem" data-kind={alert.kind} key={alert.id}>
+      const options = optionsByAlert.get(alert.id) ?? []
+      return <section className="decision-problem" data-kind={alert.kind} key={alert.id}
+        id={`line-alert-${alert.id}`} tabIndex={-1} data-selected={selectedAlertId === alert.id}>
         <header><h4>{problemLabels[alert.kind]}</h4><span>{severityLabels[alert.severity]}</span></header>
         <p>{alert.message}</p>
-        <Evidence ids={[alert.id, ...options.flatMap((item) => item.evidence_ids)]} snapshot={snapshot} network={network} alert={alert} />
+        <Evidence ids={[alert.id]} snapshot={snapshot} network={network} alert={alert} expanded={selectedAlertId === alert.id ? true : undefined} />
         <h5>Варианты</h5>
         {options.length ? options.map(renderOption) : <p>Для этой проблемы сервер не предложил вариантов.</p>}
       </section>
     })}
-    {items.some((item) => !linked.has(item.id)) && <section className="decision-problem">
+    {unlinked.length > 0 && <section className="decision-problem">
       <header><h4>Варианты без привязки к проблеме</h4></header>
-      {items.filter((item) => !linked.has(item.id)).map((item) => <div key={item.id} className="decision-unlinked">
+      {unlinked.map((item) => <div key={item.id} className="decision-unlinked">
         <Evidence ids={item.evidence_ids} snapshot={snapshot} network={network} />
         {renderOption(item)}
       </div>)}
@@ -170,8 +180,8 @@ function loadError(error: unknown, unavailable: string, fallback: string) {
   return fallback
 }
 
-function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
-  api: DecisionsApi; runId: string; network?: Network; online: boolean; sharedSnapshot?: Snapshot; demo: boolean
+function DecisionRun({ api, runId, network, online, sharedSnapshot, demo, selectedAlertId }: {
+  selectedAlertId?: string; api: DecisionsApi; runId: string; network?: Network; online: boolean; sharedSnapshot?: Snapshot; demo: boolean
 }) {
   const [demoSnapshot, setDemoSnapshot] = useState<Snapshot>()
   const snapshot = demo ? demoSnapshot : sharedSnapshot
@@ -293,18 +303,32 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
     {requests?.recommendations.status === 'rejected' && <p role="alert">{loadError(requests.recommendations.reason,
       'Сервер пока не предоставляет рекомендации.', 'Не удалось загрузить рекомендации.')}</p>}
     {requests?.recommendations.status === 'fulfilled' && !items.length && <p>Актуальных рекомендаций нет.</p>}
-    <DecisionOptions items={items} snapshot={snapshot} network={network} statusOf={statusOf} disabled={decisionDisabled} confirm={confirm} />
+    <DecisionOptions items={items.filter((item) => item.calculation_version !== 'dispatch-v1')} snapshot={snapshot} network={network} statusOf={statusOf} disabled={decisionDisabled} confirm={confirm} selectedAlertId={selectedAlertId} />
     <section className="decision-journal" aria-labelledby="decision-journal-title">
       <h3 id="decision-journal-title">История решений и исполнения</h3>
       {requests?.journal.status === 'rejected' && <p role="alert">{loadError(requests.journal.reason,
         'Сервер пока не предоставляет журнал.', 'Не удалось загрузить журнал.')}</p>}
       {requests?.journal.status === 'fulfilled' && !history.length && <p>В журнале пока нет решений.</p>}
-      {history.length > 0 && <ol>{history.map((entry) => <li key={entry.id}>
-        <strong>{labels.get(entry.recommendation_id) ?? `Рекомендация ${entry.recommendation_id}`}</strong>
-        <div>{choiceLabels[entry.choice]} · {executionLabels[entry.execution_status]}</div>
-        <small>{decisionTime(entry.decided_at)} · {entry.actor === 'dispatcher' ? 'Диспетчер' : entry.actor}</small>
-        {entry.reason && <div>{entry.reason}</div>}
-      </li>)}</ol>}
+      {history.length > 0 && <ol>{history.map((entry) => {
+        const command = snapshot?.driver_commands?.find((item) => item.id === entry.id)
+        const stop = network?.stops.find((item) => item.id === command?.stop_id)?.name ?? command?.stop_id
+        const lineName = (id: string) => network?.routes.find((item) => item.id === id)?.name ?? id
+        const received = entry.acknowledged_at ?? command?.acknowledged_at
+        return <li key={entry.id} data-decision-id={entry.id}>
+          <strong>{command ? actionLabels[command.kind] : labels.get(entry.recommendation_id) ?? `Рекомендация ${entry.recommendation_id}`}</strong>
+          {command && <div>{command.vehicle_id} · {stop}
+            {command.kind === 'HOLD' && ` · ${command.seconds} с`}
+            {command.source_route_id && command.destination_route_id
+              && ` · ${lineName(command.source_route_id)} → ${lineName(command.destination_route_id)}`}
+          </div>}
+          {command ? <>
+            <div>Получение · {received ? `Подтверждено в ${decisionTime(received)}` : 'Ожидает подтверждения'}</div>
+            <div>Исполнение · {executionLabels[entry.execution_status]}</div>
+          </> : <div>{choiceLabels[entry.choice]} · {executionLabels[entry.execution_status]}</div>}
+          <small>{decisionTime(entry.decided_at)} · {entry.actor === 'dispatcher' ? 'Диспетчер' : entry.actor}</small>
+          {entry.reason && <div>{entry.reason}</div>}
+        </li>
+      })}</ol>}
     </section>
     {intent && <Confirmation intent={intent} busy={busy} canSubmit={!decisionDisabled && canSubmit}
       error={terminal ? 'Приём решений по этому прогону закрыт.' : dialogError ?? (!online ? 'Соединение потеряно.' : !loading && !canSubmit ? 'Этот вариант больше недоступен.' : undefined)}
@@ -314,8 +338,8 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo }: {
 
 type Demo = { api: DecisionsApi; runId: string }
 
-export function DecisionPanel({ api, runId, snapshot, demo, network, online }: {
-  api: DecisionsApi; runId: string; snapshot?: Snapshot; demo: boolean; network?: Network; online: boolean
+export function DecisionPanel({ api, runId, snapshot, demo, network, online, selectedAlertId }: {
+  selectedAlertId?: string; api: DecisionsApi; runId: string; snapshot?: Snapshot; demo: boolean; network?: Network; online: boolean
 }) {
   const [fixture, setFixture] = useState<Demo>()
   const [fixtureError, setFixtureError] = useState(false)
@@ -337,7 +361,7 @@ export function DecisionPanel({ api, runId, snapshot, demo, network, online }: {
     <header className="card-heading"><div><h2 id="recommendation-title">Решения диспетчера</h2>
       <p>{demo ? 'Учебный прогон · данные для разработки' : 'Рекомендации и журнал прогона'}</p>
     </div></header>
-    {source ? <DecisionRun key={source.runId} {...source} online={online} network={network} sharedSnapshot={snapshot} demo={demo} />
+    {source ? <DecisionRun key={source.runId} {...source} online={online} network={network} sharedSnapshot={snapshot} demo={demo} selectedAlertId={selectedAlertId} />
       : <div className="decisions-body" role={fixtureError ? 'alert' : 'status'}>
         {fixtureError ? 'Не удалось загрузить учебный прогон.' : demo ? 'Загружаем учебный прогон…' : 'Откройте прогон, чтобы получить рекомендации.'}
       </div>}
