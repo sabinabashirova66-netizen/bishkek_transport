@@ -21,29 +21,34 @@
 
 Python 3.12, Node 20, PostgreSQL 16, Docker Compose v2+. Точные версии Python-зависимостей закреплены в `apps/api/requirements*.txt`, npm — в `apps/web/package-lock.json`.
 
-## Docker
+## Запуск на Linux Mint
 
-```powershell
-Copy-Item .env.example .env
+Из корня репозитория с установленными Docker Engine и плагином Docker Compose v2. Для стандартного запуска нужны свободные порты 5173 и 8000. Чтобы изменить настройки БД, скопируйте `.env.example` в `.env` и отредактируйте копию.
+
+```bash
+docker compose version
 docker compose up --build --wait
+curl -fsS http://127.0.0.1:5173/api/v1/health
+docker compose ps
 ```
 
-Открыть http://localhost:5173 и http://localhost:8000/docs. API при старте выполняет Alembic и идемпотентный seed. Проверка: `curl http://localhost:8000/api/v1/health`. Остановка: `docker compose down`. Том БД сохраняется.
+Интерфейс доступен по адресу http://127.0.0.1:5173, OpenAPI — http://127.0.0.1:8000/docs. API при старте применяет миграции и загружает сценарии. `docker compose down` останавливает сборку и сохраняет том PostgreSQL. Для проверки с новым томом задайте новое имя проекта через `docker compose -p имя` во всех командах.
 
 ## Локально
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python -m pip install -r apps/api/requirements-dev.txt
-$env:PYTHONPATH = (Get-Location).Path
-.\.venv\Scripts\python -m alembic -c db/alembic.ini upgrade head
-.\.venv\Scripts\python -m apps.api.integration_seed
-.\.venv\Scripts\python -m uvicorn apps.api.main:app --reload
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+export PYTHONPATH="$PWD"
+python -m pip install -r apps/api/requirements-dev.txt
+python -m alembic -c db/alembic.ini upgrade head
+python -m apps.api.integration_seed
+python -m uvicorn apps.api.main:app --reload
 ```
 
 Локально API использует SQLite-файл `akzhar.db`, если `DATABASE_URL` не задан. Во втором терминале:
 
-```powershell
+```bash
 cd apps/web
 npm ci
 npm run dev
@@ -53,15 +58,15 @@ npm run dev
 
 ## Проверки
 
-Из корня репозитория с активным `PYTHONPATH`:
+Запускайте из корня репозитория с активированным окружением `.venv`.
 
-```powershell
-.\.venv\Scripts\python -m contracts.build_openapi --check
-.\.venv\Scripts\python -m pytest tests/backend
-.\.venv\Scripts\python -m ruff check apps/api contracts tests/backend db
-.\.venv\Scripts\python -m mypy -p apps.api --ignore-missing-imports
-cd apps/web
-npm run check
+```bash
+python -m contracts.build_openapi --check
+python -m pytest tests/backend
+python -m ruff check apps/api contracts tests/backend db
+python -m mypy -p apps.api --ignore-missing-imports
+npm --prefix apps/web ci
+npm --prefix apps/web run check
 ```
 
 Проверка `smoke:map` отдельно валидирует GeoJSON, стабильные ID, порядок остановок, дорожную непрерывность и направление `oneway`.
@@ -70,28 +75,31 @@ npm run check
 
 ## Сквозная проверка и A6
 
-Из корня проекта запустите:
+Запускайте из корня проекта с активированным окружением `.venv`.
 
-~~~powershell
-.\.venv\Scripts\python -m scripts.a7_smoke
+~~~bash
+python -m scripts.a7_smoke
 ~~~
 
 Команда создаёт временную SQLite, применяет миграции, дважды загружает сеть, запускает API и проводит обе проверки с seed 42. Она сравнивает по три политики в каждом сценарии, подтверждает исполнение HOLD и выпуска резерва и перечитывает сохранённые результаты после перезапуска API. Для запущенного Compose используйте эту же команду с `--base-url http://127.0.0.1:8000`. В этом режиме миграции и seed выполняет контейнер API, а проверка добавляет собственные прогоны в запущенную базу.
 
-Для воспроизведения исторического A6 с трёхостановочной сетью из корня проекта:
+Исторический A6 с трёхостановочной сетью можно воспроизвести из корня проекта.
 
-~~~powershell
-$env:DATABASE_URL = "sqlite:///./a6-$([guid]::NewGuid()).db"
-.\.venv\Scripts\python -m alembic -c db/alembic.ini upgrade head
-.\.venv\Scripts\python -m apps.api.experiment --seed 42 --output a6-results.json
-Remove-Item Env:DATABASE_URL
+~~~bash
+(
+  export DATABASE_URL="sqlite:///$(mktemp /tmp/akzhar-a6-XXXXXX.db)"
+  python -m alembic -c db/alembic.ini upgrade head
+  python -m apps.api.experiment --seed 42 --output a6-results.json
+)
 ~~~
 
 Сверьте хеши manifest, команды и метрики с [A6_RESULTS.json](docs/A6_RESULTS.json). UUID прогонов и сравнений создаются заново. Подробности и расшифровка метрик находятся в [отчёте A6](docs/A6_REPORT.md).
 
 ## Диспетчерская и учебные сценарии
 
-Создайте прогон с seed 42. Скорость применяется, пока открыта вкладка управления этим прогоном. Пауза останавливает автоматический ход, а кнопка «Шаг +60 с» продвигает время на минуту. Во вкладке «Анализ» карта и графики получают один снимок API. Диспетчер принимает или отклоняет предложение в панели и проверяет результат в журнале. После завершения трёх политик с одинаковым сценарием и seed откройте «Сравнение» и скачайте JSON с ответом сервера.
+Создайте ручной прогон с seed 42. Выберите скорость, запустите прогон, поставьте его на паузу и продвигайте время кнопкой «Шаг +60 с». Карта в разделе «Диспетчер» и графики в разделе «Анализ» используют один снимок API. Решения принимаются в панели рекомендаций, их исполнение видно в журнале.
+
+Чтобы автоматически сравнить политики, в разделе «Сравнение» выберите сценарий и нажмите «Запустить эксперимент». Сервер выполнит три прогона с одинаковыми сценарием, seed и внешними событиями. После завершения выберите «Открыть группу» в строке любого её прогона в каталоге и нажмите «Скачать сравнение JSON».
 
 | Сценарий | ID | Что проверить |
 | --- | --- | --- |
@@ -102,33 +110,44 @@ Remove-Item Env:DATABASE_URL
 
 Учебный коридор использует 15 остановок и геометрию улиц OpenStreetMap, полученную через Overpass 5 декабря 2026 года. Атрибуция OpenStreetMap и лицензия ODbL 1.0 указаны в [источниках карты](data/SOURCES.md). Официальный маршрут № 31 и допустимые развороты не подтверждены. Удержание разрешено только в модели на остановке «Улица 3-я».
 
-На учебном коридоре заданы 35 мест, оборот 48 минут, 12 машин на линии и одна резервная по умолчанию. Спрос, время движения и отказ счётчиков заданы сценарно. Модель использует один пассажирский ход и упрощённый возврат, а оперативный интерфейс показывает только доступные наблюдения. Сравнение в интерфейсе использует список прогонов, сохранённый этим браузером. Историческая сеть A6 используется отдельно для воспроизводимости эксперимента.
+На учебном коридоре заданы 35 мест, оборот 48 минут, 12 машин на линии и одна резервная по умолчанию. Спрос, время движения и отказ счётчиков заданы сценарно. Модель использует один пассажирский ход и упрощённый возврат, а оперативный интерфейс показывает только доступные наблюдения. Ручное сравнение использует список прогонов, сохранённых этим браузером. Автоматические группы хранятся в БД и открываются через серверный каталог. Историческая сеть A6 используется отдельно для воспроизводимости эксперимента.
 
 ## Браузерная проверка B7
 
 Соберите frontend и установите Playwright в рабочую копию из корня репозитория. API должен быть запущен по инструкции выше.
 
-~~~powershell
+~~~bash
+npm --prefix apps/web ci
 npm --prefix apps/web run build
 npm --prefix apps/web install --no-save --package-lock=false playwright
-Set-Location apps/web
-npx playwright install chromium
-Set-Location ../..
-$env:B5_API_URL = 'http://127.0.0.1:8000'
-foreach ($scenario in 'a7-headway', 'a7-overload') {
-    $env:B5_SCENARIO_ID = $scenario
-    node tests/frontend/b5-run.e2e.mjs
-    if ($LASTEXITCODE) { break }
-}
+(cd apps/web && npx playwright install chromium)
+for scenario in a7-headway a7-overload; do
+  B5_API_URL=http://127.0.0.1:5173 B5_SCENARIO_ID="$scenario" \
+    node tests/frontend/b5-run.e2e.mjs || break
+done
+A8_WEB_URL=http://127.0.0.1:5173 node tests/frontend/a8-observations.e2e.mjs
 ~~~
 
-Тест использует открытый API и временный frontend-прокси. Он блокирует внешние запросы, проверяет ширины 390 и 1366 px и управляемый обрыв SSE. Критерии вне автоматизации перечислены в [отчёте B7](docs/B7_REPORT.md).
+Тест B5 использует работающий API и временный frontend-прокси. Он блокирует внешние запросы, проверяет ширины 390 и 1366 px и управляемый обрыв SSE. Тест A8 открывает интерфейс Compose и проверяет варианты источников и сохранение параметров. Для системного Chromium в Linux Mint задайте `B5_CHROMIUM=/usr/bin/chromium` или `A8_CHROMIUM=/usr/bin/chromium`. [Отчёт B7](docs/B7_REPORT.md)
+
+## Демонстрация на защите
+
+1. Откройте «Диспетчер» на ширине 390 px. Покажите карту, подпись OpenStreetMap и остановки. В Chromium с заблокированными внешними запросами загрузились все 15 остановок и геометрия улиц.
+2. Создайте ручной прогон `a7-headway` с политикой FIXED и seed 42. Покажите запуск, паузу и шаг +60 с. Подтвердите удержание и покажите в журнале «Принято · Исполнено». В проверке удержание появилось около 07:41 по времени сценария.
+3. В `a7-overload` покажите ограниченную посадку и исполненный выпуск резерва. В `a7-overload-no-reserve` покажите недоступную кнопку и причину «Нет готовой резервной машины». В `a7-sensor-failure` покажите автобусы на карте и «Нет данных» для загрузки и пассажирских измерений.
+4. Запустите эксперимент `a7-overload` с seed 42. После завершения откройте группу через «Каталог прогонов» и скачайте JSON. В проверке скачанный файл побайтово совпал с выгрузкой API.
+
+| Политика | Среднее ожидание, мин | Автобусо-часы |
+| --- | ---: | ---: |
+| FIXED | 6,55 | 12,88 |
+| HEADWAY | 6,55 | 12,88 |
+| CAPACITY_AWARE | 3,62 | 13,97 |
 
 ## Совместная работа
 
 См. [порядок работы](docs/WORKFLOW.md) и [отчёт S0](docs/S0_REPORT.md). Разработчик Б получает доступ к общему репозиторию, клонирует ветку `main` и начинает B1 в отдельной ветке.
 
-```powershell
+```bash
 git clone --branch main https://github.com/sabinabashirova66-netizen/bishkek_transport.git
 cd bishkek_transport
 git switch -c b/b1
