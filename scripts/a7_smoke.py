@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import lru_cache
 from http.client import HTTPConnection
 import json
 from multiprocessing import get_context
@@ -23,21 +24,32 @@ POLICIES = ("FIXED", "HEADWAY", "CAPACITY_AWARE")
 SCENARIOS = {"a7-headway": "HOLD", "a7-overload": "DISPATCH_RESERVE"}
 
 
-def request(base, path, body=None, status=200, headers=None, *, conflict_ok=False):
+@lru_cache
+def dispatcher_cookie(base):
+    credentials = {
+        "username": "dispatcher",
+        "password": os.getenv("AKZHAR_DISPATCHER_PASSWORD", "Akzhar-dispatch-demo"),
+    }
+    _, headers = request(base, "/session", credentials)
+    return headers["set-cookie"].split(";", 1)[0]
+
+
+def request(base, path, body=None, status=200, headers=None, *, conflict_ok=False, method=None):
+    auth = {} if path in ("/health", "/network", "/scenarios", "/session") else {"Cookie": dispatcher_cookie(base)}
     target = urlsplit(base)
     connection = HTTPConnection(target.hostname, target.port, timeout=30)
     try:
         connection.request(
-            "GET" if body is None else "POST", "/api/v1" + path,
+            method or ("GET" if body is None else "POST"), "/api/v1" + path,
             None if body is None else json.dumps(body),
-            {"Content-Type": "application/json", **(headers or {})},
+            {"Content-Type": "application/json", **auth, **(headers or {})},
         )
         response = connection.getresponse()
         raw = response.read()
         if conflict_ok and response.status == 409:
-            return None, dict(response.getheaders())
+            return None, {name.lower(): value for name, value in response.getheaders()}
         assert response.status == status, (path, response.status, raw)
-        return json.loads(raw), dict(response.getheaders())
+        return json.loads(raw) if raw else None, {name.lower(): value for name, value in response.getheaders()}
     finally:
         connection.close()
 
@@ -48,7 +60,7 @@ def verify_stream(base, path, sequence):
     target = urlsplit(base)
     connection = HTTPConnection(target.hostname, target.port, timeout=30)
     try:
-        connection.request("GET", "/api/v1" + path + "/stream", headers={"Last-Event-ID": str(cursor)})
+        connection.request("GET", "/api/v1" + path + "/stream", headers={"Last-Event-ID": str(cursor), "Cookie": dispatcher_cookie(base)})
         response = connection.getresponse()
         assert response.status == 200
         assert response.getheader("Content-Type").startswith("text/event-stream")
@@ -110,7 +122,9 @@ def smoke(base):
     network, _ = request(base, "/network")
     assert network["version"] == source["version"]
     assert network["attribution"] == source["attribution"]
-    assert network["routes"] == source["routes"]
+    routes = {item["id"]: item for item in network["routes"]}
+    assert all(routes[item["id"]] == item for item in source["routes"])
+    assert {"route-31u-training", "route-32u-training"} <= routes.keys()
     assert {item["id"]: item for item in network["stops"]} == {item["id"]: item for item in source["stops"]}
     assert network["approved_turnbacks"] == []
     assert len(network["road_segments"]["features"]) == len(source["road_segments"]["features"])
@@ -204,6 +218,7 @@ def smoke(base):
 
 def serve(database_url, port):
     os.environ["DATABASE_URL"] = database_url
+    os.environ.setdefault("AKZHAR_DISPATCHER_PASSWORD", "Akzhar-dispatch-demo")
     import uvicorn
 
     uvicorn.run("apps.api.main:app", host="127.0.0.1", port=port, log_level="warning")

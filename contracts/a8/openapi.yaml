@@ -151,6 +151,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
     post:
       tags:
       - runs
@@ -225,6 +239,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}:
     get:
       tags:
@@ -263,6 +291,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/demand-estimates:
     get:
       tags:
@@ -304,6 +346,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/experiment-groups:
     post:
       tags:
@@ -348,6 +404,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/experiment-groups/{group_id}:
     get:
       tags:
@@ -386,6 +456,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/experiment-groups/{group_id}/resume:
     post:
       tags:
@@ -424,6 +508,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/advance:
     post:
       tags:
@@ -474,6 +572,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/control:
     post:
       tags:
@@ -524,6 +636,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/snapshot:
     get:
       tags:
@@ -568,6 +694,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/stream:
     get:
       tags:
@@ -620,6 +760,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/recommendations:
     get:
       tags:
@@ -664,6 +818,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/decisions:
     post:
       tags:
@@ -720,6 +888,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/driver-commands:
     post:
       tags:
@@ -764,6 +946,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/driver-commands/{decision_id}/receipt/{vehicle_id}:
     put:
       tags:
@@ -814,6 +1010,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/events:
     get:
       tags:
@@ -875,6 +1085,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/experiment-groups/{group_id}/export:
     get:
       tags:
@@ -919,6 +1143,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/runs/{run_id}/metrics:
     get:
       tags:
@@ -969,6 +1207,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+      security:
+      - APIKeyCookie: []
   /api/v1/comparisons:
     post:
       tags:
@@ -1018,6 +1270,178 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      security:
+      - APIKeyCookie: []
+  /api/v1/session:
+    get:
+      tags:
+      - workspace
+      summary: Current Session
+      operationId: current_session_api_v1_session_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      security:
+      - APIKeyCookie: []
+    post:
+      tags:
+      - workspace
+      summary: Log In
+      operationId: log_in_api_v1_session_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      tags:
+      - workspace
+      summary: Log Out
+      operationId: log_out_api_v1_session_delete
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/driver/snapshot:
+    get:
+      tags:
+      - workspace
+      summary: Driver Snapshot
+      operationId: driver_snapshot_api_v1_driver_snapshot_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverView'
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      security:
+      - APIKeyCookie: []
+  /api/v1/driver-assignments/{vehicle_id}:
+    put:
+      tags:
+      - workspace
+      summary: Assign Driver
+      operationId: assign_driver_api_v1_driver_assignments__vehicle_id__put
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: vehicle_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Vehicle Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentRequest'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
 components:
   schemas:
     AdvanceRequest:
@@ -1136,6 +1560,30 @@ components:
       - manifest_hash
       - experiment_group_id
       title: CatalogRun
+    CommandAvailability:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        hold_stop_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Hold Stop Id
+        hold_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Hold Reason
+        transfer_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transfer Reason
+      type: object
+      required:
+      - vehicle_id
+      title: CommandAvailability
     Comparison:
       properties:
         run_mode:
@@ -1371,30 +1819,6 @@ components:
       - sample_count
       - basis
       title: DemandEstimate
-    CommandAvailability:
-      properties:
-        vehicle_id:
-          type: string
-          title: Vehicle Id
-        hold_stop_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Hold Stop Id
-        hold_reason:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Hold Reason
-        transfer_reason:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Transfer Reason
-      type: object
-      required:
-      - vehicle_id
-      title: CommandAvailability
     DriverCommand:
       properties:
         kind:
@@ -1487,70 +1911,6 @@ components:
       - trip_id
       - stop_id
       title: DriverCommandCreate
-    LineState:
-      properties:
-        route_id:
-          type: string
-          title: Route Id
-        active_vehicle_count:
-          type: integer
-          title: Active Vehicle Count
-        target_headway_seconds:
-          anyOf:
-          - type: number
-          - type: 'null'
-          title: Target Headway Seconds
-        measured_headway_seconds:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Measured Headway Seconds
-      type: object
-      required:
-      - route_id
-      - active_vehicle_count
-      - target_headway_seconds
-      - measured_headway_seconds
-      title: LineState
-    TransferConfig:
-      properties:
-        destination_route_id:
-          type: string
-          maxLength: 80
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          title: Destination Route Id
-        stop_id:
-          anyOf:
-          - type: string
-            maxLength: 80
-            pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          - type: 'null'
-          title: Stop Id
-        minimum_source_vehicles:
-          type: integer
-          exclusiveMinimum: 0.0
-          title: Minimum Source Vehicles
-        destination_vehicles:
-          type: integer
-          exclusiveMinimum: 0.0
-          title: Destination Vehicles
-        destination_cycle_minutes:
-          type: integer
-          exclusiveMinimum: 0.0
-          title: Destination Cycle Minutes
-        destination_demand:
-          type: integer
-          exclusiveMinimum: 0.0
-          title: Destination Demand
-      additionalProperties: false
-      type: object
-      required:
-      - destination_route_id
-      - minimum_source_vehicles
-      - destination_vehicles
-      - destination_cycle_minutes
-      - destination_demand
-      title: TransferConfig
     DriverHold:
       properties:
         id:
@@ -1756,6 +2116,31 @@ components:
       - status
       - database
       title: Health
+    LineState:
+      properties:
+        route_id:
+          type: string
+          title: Route Id
+        active_vehicle_count:
+          type: integer
+          title: Active Vehicle Count
+        target_headway_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Target Headway Seconds
+        measured_headway_seconds:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Measured Headway Seconds
+      type: object
+      required:
+      - route_id
+      - active_vehicle_count
+      - target_headway_seconds
+      - measured_headway_seconds
+      title: LineState
     Network:
       properties:
         version:
@@ -2016,6 +2401,29 @@ components:
       additionalProperties: false
       type: object
       title: ReserveVehicleConfig
+    RoadDelay:
+      properties:
+        from_stop_id:
+          type: string
+          title: From Stop Id
+        to_stop_id:
+          type: string
+          title: To Stop Id
+        base_seconds:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Base Seconds
+        extra_seconds:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Extra Seconds
+      type: object
+      required:
+      - from_stop_id
+      - to_stop_id
+      - base_seconds
+      - extra_seconds
+      title: RoadDelay
     Route:
       properties:
         id:
@@ -2432,10 +2840,6 @@ components:
       title: ScenarioCatalog
     ScenarioConfig:
       properties:
-        transfer:
-          anyOf:
-          - $ref: '#/components/schemas/TransferConfig'
-          - type: 'null'
         status:
           const: illustrative
           title: Status
@@ -2509,6 +2913,10 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ReserveConstraints'
           - type: 'null'
+        transfer:
+          anyOf:
+          - $ref: '#/components/schemas/TransferConfig'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -2524,31 +2932,6 @@ components:
       title: ScenarioConfig
     Snapshot:
       properties:
-        driver_commands:
-          items:
-            $ref: '#/components/schemas/DriverCommand'
-          type: array
-          title: Driver Commands
-        lines:
-          items:
-            $ref: '#/components/schemas/LineState'
-          type: array
-          title: Lines
-        command_availability:
-          items:
-            $ref: '#/components/schemas/CommandAvailability'
-          type: array
-          title: Command Availability
-        transfer_stop_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Transfer Stop Id
-        transfer_destination_route_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Transfer Destination Route Id
         run_id:
           type: string
           title: Run Id
@@ -2584,6 +2967,13 @@ components:
           title: Alerts
         data_quality:
           $ref: '#/components/schemas/Confidence'
+        road_delays:
+          items:
+            $ref: '#/components/schemas/RoadDelay'
+          type: array
+          title: Road Delays
+          description: Positive modeled road delays for departures at the snapshot time. Travel time is base_seconds + extra_seconds.
+            These are scenario values, not live traffic readings.
         route_id:
           anyOf:
           - type: string
@@ -2597,13 +2987,13 @@ components:
         active_vehicle_count:
           anyOf:
           - type: integer
-            minimum: 0
+            minimum: 0.0
           - type: 'null'
           title: Active Vehicle Count
         available_reserve_count:
           anyOf:
           - type: integer
-            minimum: 0
+            minimum: 0.0
           - type: 'null'
           title: Available Reserve Count
         driver_holds:
@@ -2611,6 +3001,31 @@ components:
             $ref: '#/components/schemas/DriverHold'
           type: array
           title: Driver Holds
+        driver_commands:
+          items:
+            $ref: '#/components/schemas/DriverCommand'
+          type: array
+          title: Driver Commands
+        lines:
+          items:
+            $ref: '#/components/schemas/LineState'
+          type: array
+          title: Lines
+        command_availability:
+          items:
+            $ref: '#/components/schemas/CommandAvailability'
+          type: array
+          title: Command Availability
+        transfer_stop_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transfer Stop Id
+        transfer_destination_route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Transfer Destination Route Id
       type: object
       required:
       - run_id
@@ -2882,6 +3297,45 @@ components:
           fare_entries: null
           fare_exits: null
           reason: Оба источника недоступны
+    TransferConfig:
+      properties:
+        destination_route_id:
+          type: string
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          title: Destination Route Id
+        stop_id:
+          anyOf:
+          - type: string
+            maxLength: 80
+            pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          - type: 'null'
+          title: Stop Id
+        minimum_source_vehicles:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Minimum Source Vehicles
+        destination_vehicles:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Destination Vehicles
+        destination_cycle_minutes:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Destination Cycle Minutes
+        destination_demand:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Destination Demand
+      additionalProperties: false
+      type: object
+      required:
+      - destination_route_id
+      - minimum_source_vehicles
+      - destination_vehicles
+      - destination_cycle_minutes
+      - destination_demand
+      title: TransferConfig
     ValueStatus:
       type: string
       enum:
@@ -2891,11 +3345,6 @@ components:
       title: ValueStatus
     VehicleState:
       properties:
-        route_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Route Id
         vehicle_id:
           type: string
           title: Vehicle Id
@@ -2926,6 +3375,23 @@ components:
           - type: string
           - type: 'null'
           title: Stopped At Id
+        hold_departure_seconds:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Hold Departure Seconds
+        route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Route Id
+        departure_seconds:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Departure Seconds
       type: object
       required:
       - vehicle_id
@@ -2933,6 +3399,105 @@ components:
       - load
       - capacity
       title: VehicleState
+    AssignmentRequest:
+      properties:
+        run_id:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Run Id
+      type: object
+      required:
+      - run_id
+      title: AssignmentRequest
+    Credentials:
+      properties:
+        username:
+          type: string
+          maxLength: 32
+          title: Username
+        password:
+          type: string
+          maxLength: 256
+          title: Password
+      type: object
+      required:
+      - username
+      - password
+      title: Credentials
+    DriverView:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        run_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Run Id
+        status:
+          anyOf:
+          - $ref: '#/components/schemas/RunStatus'
+          - type: 'null'
+        route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Route Id
+        vehicle:
+          anyOf:
+          - $ref: '#/components/schemas/VehicleState'
+          - type: 'null'
+        peers:
+          items:
+            $ref: '#/components/schemas/PeerPosition'
+          type: array
+          title: Peers
+        commands:
+          items:
+            $ref: '#/components/schemas/DriverCommand'
+          type: array
+          title: Commands
+      type: object
+      required:
+      - vehicle_id
+      title: DriverView
+    Identity:
+      properties:
+        username:
+          type: string
+          title: Username
+        role:
+          type: string
+          enum:
+          - dispatcher
+          - driver
+          title: Role
+      type: object
+      required:
+      - username
+      - role
+      title: Identity
+    PeerPosition:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        position:
+          $ref: '#/components/schemas/Position'
+        position_quality:
+          $ref: '#/components/schemas/Confidence'
+      type: object
+      required:
+      - vehicle_id
+      - position
+      - position_quality
+      title: PeerPosition
+  securitySchemes:
+    APIKeyCookie:
+      type: apiKey
+      in: cookie
+      name: akzhar_session
 x-contract-rules:
   sse: id — монотонный sequence; Last-Event-ID продолжает после него; после разрыва допустим snapshot/polling
   idempotency: POST decisions требует Idempotency-Key; повтор с тем же ключом возвращает прежний результат

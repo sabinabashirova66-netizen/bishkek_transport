@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ApiClient } from './api/client'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiClient, ApiClientError } from './api/client'
 import { Driver } from './components/Driver'
 import { DispatcherWorkspace } from './components/DispatcherWorkspace'
 import { TrainingDispatcher } from './components/TrainingDispatcher'
@@ -11,9 +11,8 @@ import { RunCatalog } from './components/RunCatalog'
 import { RunControls } from './components/RunControls'
 import { useLiveRun } from './data/live-run'
 import { decisionTime } from './data/decisions'
-import type { ControlRequest, Run, RunCreate, Snapshot } from './api/types'
+import type { ControlRequest, Run, RunCreate, Snapshot, WorkspaceIdentity } from './api/types'
 import { createDashboardDataSource, type DashboardBootstrap } from './data/dashboard'
-type Mode = 'driver' | 'dispatcher'
 type Tab = 'dispatcher' | 'analysis' | 'comparison' | 'catalog'
 type ViewState = 'auto' | 'loading' | 'ready' | 'empty' | 'error' | 'offline'
 type LoadState = { kind: 'loading' } | { kind: 'ready'; data: DashboardBootstrap } | { kind: 'empty'; data: DashboardBootstrap } | { kind: 'error'; message: string }
@@ -35,10 +34,88 @@ function savedRuns(): Run[] {
   } catch { return [] }
 }
 
+function WorkspaceHeader({ label, logout }: { label: string; logout?: () => void }) {
+  return <header className="mode-header">
+    <div className="mode-brand"><span className="mode-mark" aria-hidden="true" /><strong>Городские линии</strong></div>
+    <div className="workspace-account"><span className="workspace-role">{label}</span>
+      {logout && <button type="button" onClick={logout}>Выйти</button>}
+    </div>
+  </header>
+}
+
 export default function App() {
-  const source = useMemo(() => createDashboardDataSource(), [])
   const api = useMemo(() => new ApiClient(apiUrl), [])
-  const [mode, setMode] = useState<Mode>(() => new URLSearchParams(window.location.search).get('mode') === 'driver' ? 'driver' : 'dispatcher')
+  const source = useMemo(() => createDashboardDataSource(), [])
+  const [account, setAccount] = useState<WorkspaceIdentity | null>()
+  const expireSession = useCallback(() => setAccount(null), [])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (source.kind === 'fixture') return
+    let active = true
+    api.session().then((session) => {
+      if (active) setAccount(session)
+    }).catch((failure: unknown) => {
+      if (!active) return
+      setAccount(null)
+      if (!(failure instanceof ApiClientError && failure.status === 401)) {
+        setError('Не удалось проверить связь с сервером.')
+      }
+    })
+    return () => { active = false }
+  }, [api, source.kind])
+
+  async function login(form: FormData) {
+    setBusy(true)
+    setError('')
+    try {
+      setAccount(await api.login(String(form.get('username')).trim(), String(form.get('password'))))
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Не удалось войти.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function logout() {
+    setError('')
+    try {
+      await api.logout()
+      setAccount(null)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Не удалось выйти.')
+    }
+  }
+
+  if (source.kind === 'fixture') return <DispatcherApp api={api} />
+  if (account?.role === 'dispatcher') return <DispatcherApp api={api} logout={() => void logout()} accountError={error} />
+  if (account?.role === 'driver') return <div className="app-shell mode-driver">
+    <WorkspaceHeader label="Водитель" logout={() => void logout()} />
+    {error && <p className="account-error" role="alert">{error}</p>}
+    <Driver api={api} onSessionExpired={expireSession} />
+  </div>
+
+  const label = window.location.pathname === '/driver' ? 'Водитель' : 'Диспетчерская'
+  return <div className="app-shell mode-dispatcher">
+    <WorkspaceHeader label={label} />
+    <main className="workspace-login">
+      <h1>Вход в систему</h1>
+      {account === undefined ? <p role="status">Проверяем сессию…</p> :
+        <form onSubmit={(event) => {
+          event.preventDefault()
+          void login(new FormData(event.currentTarget))
+        }}>
+          <label>Логин<input name="username" autoComplete="username" required maxLength={32} /></label>
+          <label>Пароль<input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>
+          {error && <p role="alert">{error}</p>}
+          <button className="driver-confirm" disabled={busy}>Войти</button>
+        </form>}
+    </main>
+  </div>
+}
+
+function DispatcherApp({ api, logout, accountError }: { api: ApiClient; logout?: () => void; accountError?: string }) {
+  const source = useMemo(() => createDashboardDataSource(), [])
   const [groupId, setGroupId] = useState(() => new URLSearchParams(window.location.search).get('group_id')?.trim() ?? '')
   const [tab, setTab] = useState<Tab>(() => groupId ? 'comparison' : 'dispatcher')
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' })
@@ -89,7 +166,7 @@ export default function App() {
   const runSpeed = run?.speed ?? 1
   const drivesClock = Boolean(run && run.run_mode !== 'automatic')
   useEffect(() => {
-    if (mode !== 'dispatcher' || !online || !runId || !drivesClock || observedStatus !== 'running') return
+    if (!online || !runId || !drivesClock || observedStatus !== 'running') return
     let timer: number | undefined
     const lifetime = new AbortController()
 
@@ -130,7 +207,7 @@ export default function App() {
       lifetime.abort()
       window.clearTimeout(timer)
     }
-  }, [api, drivesClock, mode, online, observedStatus, publish, refresh, runId, runSpeed])
+  }, [api, drivesClock, online, observedStatus, publish, refresh, runId, runSpeed])
   useEffect(() => {
     if (!observedStatus) return
     setRuns((previous) => {
@@ -203,28 +280,15 @@ export default function App() {
   const showDispatcher = tab === 'dispatcher' && !training && (shown === 'ready' || preview === 'auto')
   const controls = tab !== 'catalog' && (!demo || runId) && <RunControls key={runId} scenarios={demo ? [] : data?.scenarios.items ?? []} run={run} runId={runId}
     status={snapshot?.status ?? run?.status} disabled={busy || !online} create={create} selectRun={selectRun} control={control} step={step} />
-  function selectMode(next: Mode) {
-    setMode(next)
-    const url = new URL(window.location.href)
-    if (next === 'driver') url.searchParams.set('mode', next)
-    else url.searchParams.delete('mode')
-    window.history.replaceState(null, '', url)
-  }
-
-  return <div className={`app-shell mode-${mode}`}>
-    <header className="mode-header">
-      <div className="mode-brand"><span className="mode-mark" aria-hidden="true" /><strong>Ак-Жар</strong></div>
-      <nav className="mode-switch" aria-label="Режим работы">
-        <button type="button" aria-pressed={mode === 'driver'} onClick={() => selectMode('driver')}>Водитель</button>
-        <button type="button" aria-label="Режим Диспетчер" aria-pressed={mode === 'dispatcher'} onClick={() => selectMode('dispatcher')}>Диспетчер</button>
-      </nav>
-    </header>
-    {mode === 'driver' ? <Driver key={runId} api={api} refresh={refresh} runId={runId} snapshot={snapshot} network={data?.network} online={online} error={error} /> : <>
-    <header className="topbar">
-      <div className="brand"><h1>{tab === 'dispatcher' ? 'На какой линии нужна помощь?' : 'Диспетчерская · Ак-Жар'}</h1></div>
+  return <div className="app-shell mode-dispatcher">
+    <WorkspaceHeader label="Диспетчерская" logout={logout} />
+    {accountError && <p className="account-error" role="alert">{accountError}</p>}
+    <header className={`topbar${runId ? ' live-topbar' : ''}`}>
+      <div className="brand"><h1>{tab === 'dispatcher' ? 'На какой линии нужна помощь?' : 'Диспетчерская'}</h1></div>
       <div className="header-status">
         <span className="simulation-badge">{training ? 'Учебный сценарий' : 'Симуляция'}</span>
         <div><span>Время сценария · Бишкек</span><strong>{training ? trainingTime : snapshot ? decisionTime(snapshot.simulation_time) : '—'}</strong></div>
+        {runId && <span className="live-connection" role="status">{transportLabels[transport]}</span>}
         {!training && <div><span>Качество данных</span><strong className="muted-value">{snapshot ? qualityLabels[snapshot.data_quality] : 'Нет данных'}</strong></div>}
       </div>
     </header>
@@ -232,7 +296,6 @@ export default function App() {
       <nav className="tabs" aria-label="Разделы диспетчерской">{tabs.map((item) => <button key={item.id} type="button" className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>{item.label}</button>)}</nav>
       {tab !== 'dispatcher' && controls}
       {import.meta.env.DEV && demo && <label className="preview-control"><span>Состояние экрана</span><select value={preview} onChange={(event) => setPreview(event.target.value as ViewState)}>{previewStates.map((state) => <option value={state.id} key={state.id}>{state.label}</option>)}</select></label>}
-      {tab !== 'catalog' && runId && <div className="run-connection" role="status">{transportLabels[transport]}</div>}
       {tab !== 'catalog' && (actionError || error && runId) && <p className="run-connection" role="alert">{actionError || error}</p>}
       <div className="content-area">
         {tab === 'catalog' && <RunCatalog api={api} scenarios={data?.scenarios.items ?? []} online={online}
@@ -243,7 +306,7 @@ export default function App() {
         {showDispatcher && <DispatcherWorkspace key={runId} data={data} demo={demo} online={online} api={api} runId={runId} run={run} snapshot={snapshot} refresh={refresh} />}
         {tab === 'dispatcher' && controls && <section className="dispatcher-run-controls" id="dispatcher-runs" aria-labelledby="dispatcher-runs-title">
           <div className="overview-heading">
-            <h2 id="dispatcher-runs-title">Управление прогоном API</h2>
+            <h2 id="dispatcher-runs-title">Управление симуляцией</h2>
             {runId && <button type="button" className="text-button" onClick={() => {
               setRunId('')
               setActionError('')
@@ -270,6 +333,5 @@ export default function App() {
       </div>
       <footer className="page-footer"><span>Источник данных · {training ? 'учебный сценарий' : demo && !runId ? 'учебный адаптер интерфейса' : 'API проекта'}</span><span>Часовой пояс · Бишкек</span></footer>
     </main>
-    </>}
   </div>
 }

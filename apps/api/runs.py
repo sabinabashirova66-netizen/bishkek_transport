@@ -139,9 +139,14 @@ class _LiveRun:
         vehicles = []
         for route_id, (simulation, observations, _) in self.lines.items():
             stopped = simulation.stopped_vehicles()
+            departures = simulation.departure_times()
+            hold_times = simulation.hold_departure_times()
             for gps in simulation.gps():
                 vehicle = observations.estimator.vehicle(gps, self.capacity, simulation.second)
                 vehicle.stopped_at_id = stopped.get(vehicle.vehicle_id)
+                if self.record.status not in TERMINAL:
+                    vehicle.departure_seconds = departures.get(vehicle.vehicle_id)
+                    vehicle.hold_departure_seconds = hold_times.get(vehicle.vehicle_id)
                 if self.transfer:
                     vehicle.route_id = route_id
                 vehicles.append(vehicle)
@@ -190,6 +195,7 @@ class _LiveRun:
             simulation_time=now, vehicles=vehicles,
             measurements=measurements, estimates=estimator.demand(now), alerts=estimator.capacity_alerts(now),
             data_quality=estimator.quality(vehicles, now),
+            road_delays=[delay for simulation, _, _ in self.lines.values() for delay in simulation.road_delays()],
             route_id=self.route_id,
             target_headway_seconds=self.limits.cycle_minutes * 60 / deployed if deployed else None,
             active_vehicle_count=self.simulation.active_count(),

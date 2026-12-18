@@ -11,3 +11,4 @@ dist/
 *.tsbuildinfo
 *.db
 
+/apps/server/target/

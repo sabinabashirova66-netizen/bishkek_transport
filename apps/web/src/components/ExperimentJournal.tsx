@@ -1,3 +1,4 @@
+import { vehicleName } from '../data/vehicles'
 import { useEffect, useState } from 'react'
 import type { ApiClient } from '../api/client'
 import type { Decision, Recommendation, RunEvent } from '../api/types'
@@ -40,7 +41,7 @@ export function ExperimentJournal({ api, runId, policyLabel }: {
       return <li key={sequence}>
         <strong>{actionLabels[kind] ?? String(kind)}</strong> · {choiceLabels[payload.choice as Decision['choice']]} · {executionLabels[status]}
         {' · '}{decisionTime(execution?.occurred_at ?? occurred_at)}
-        {typeof payload.vehicle_id === 'string' && ` · автобус ${payload.vehicle_id}`}
+        {typeof payload.vehicle_id === 'string' && ` · ${vehicleName(payload.vehicle_id)}`}
         {typeof payload.seconds === 'number' && payload.seconds > 0 && ` · ${payload.seconds} с`}
         {typeof payload.reason === 'string' && <p>{payload.reason}</p>}
       </li>

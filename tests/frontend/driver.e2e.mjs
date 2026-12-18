@@ -1,121 +1,109 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { dispatcherPassword, signIn, signInFromPage } from './workspace-login.mjs'
 
 const require = createRequire(new URL('../../apps/web/package.json', import.meta.url))
 const { chromium } = require('playwright')
+const baseURL = process.env.DRIVER_WEB_URL || 'http://127.0.0.1:5173'
 const browser = await chromium.launch({
   executablePath: process.env.DRIVER_CHROMIUM || '/usr/bin/chromium',
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 })
-const page = await browser.newPage({
-  baseURL: process.env.DRIVER_WEB_URL || 'http://127.0.0.1:5173',
-  viewport: { width: 390, height: 844 },
-  isMobile: true,
-  hasTouch: true,
-})
-const pageErrors = []
-page.on('pageerror', (error) => pageErrors.push(error.message))
-const button = (name) => page.getByRole('button', { name, exact: true })
-const exact = (label) => page.getByText(label, { exact: true })
-const confirm = () => button('Подтвердить получение')
-async function request(path, data, headers) {
-  const response = await page.request.fetch('/api/v1' + path, {
-    method: data ? 'POST' : 'GET', data, headers,
-  })
-  assert.ok(response.ok(), await response.text())
-  return response.json()
-}
-async function noOverflow() {
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
-}
-async function waitForConfirmationEnabled() {
-  await page.waitForFunction(() => {
-    const control = document.querySelector('.driver-confirm')
-    return control && !control.disabled
-  })
+const dispatcher = await browser.newContext({ baseURL })
+const driver = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+const page = await driver.newPage()
+const failures = []
+page.on('pageerror', (error) => failures.push(error.message))
+const exact = (text) => page.getByText(text, { exact: true })
+
+async function request(context, path, method = 'GET', data, status = 200) {
+  const response = await context.request.fetch('/api/v1' + path, { method, data })
+  const raw = await response.text()
+  assert.equal(response.status(), status, raw)
+  return raw ? JSON.parse(raw) : null
 }
 
 try {
-  await page.goto('/')
-  await page.getByRole('heading', { name: 'Карта линий' }).waitFor()
-  await page.locator('.live-map canvas').waitFor()
-  await page.getByLabel('Сценарий', { exact: true }).waitFor()
-  await button('Сравнение').click()
-  await page.getByRole('heading', { name: 'Эксперимент политик' }).waitFor()
-  await button('Каталог прогонов').click()
-  await page.getByRole('heading', { name: 'Каталог прогонов' }).waitFor()
-  await button('Водитель').click()
-  await exact('Демонстрационные данные').waitFor()
-  await exact('Следуйте по маршруту').waitFor()
-  assert.equal(await button('Каталог прогонов').count(), 0)
-  await noOverflow()
-  await button('Открыть').click()
-  await exact('Демонстрационная команда').waitFor()
-  assert.equal(await confirm().isDisabled(), true)
-  await button('Смоделировать остановку').click()
-  await waitForConfirmationEnabled()
-  await noOverflow()
-  await confirm().click()
+  await request(driver, '/runs', 'GET', undefined, 401)
+  await request(driver, '/driver/snapshot', 'GET', undefined, 401)
+  await request(driver, '/session', 'POST', { username: 'driver-02', password: dispatcherPassword }, 401)
+  await signIn(dispatcher.request)
+  await request(dispatcher, '/driver/snapshot', 'GET', undefined, 403)
+  const other = await request(dispatcher, '/runs', 'POST', { scenario_id: 'dispatch-transfer', policy: 'FIXED', seed: 39 }, 201)
+  const run = await request(dispatcher, '/runs', 'POST', { scenario_id: 'dispatch-transfer', policy: 'FIXED', seed: 42 }, 201)
+  const path = '/runs/' + run.id
+  await request(dispatcher, path + '/control', 'POST', { action: 'run' })
+  await request(dispatcher, path + '/control', 'POST', { action: 'pause' })
+  const snapshot = await request(dispatcher, path + '/advance', 'POST', { simulation_seconds: 240 })
+  const bus = snapshot.vehicles.find((item) => item.vehicle_id === 'bus-02')
+  const availability = snapshot.command_availability.find((item) => item.vehicle_id === bus.vehicle_id)
+  const hold = { kind: 'HOLD', vehicle_id: bus.vehicle_id, trip_id: bus.trip_id, stop_id: availability.hold_stop_id }
+  const decision = await request(dispatcher, path + '/driver-commands', 'POST', hold, 201)
+  await request(dispatcher, '/driver-assignments/bus-02', 'PUT', { run_id: run.id }, 204)
+
+  await page.goto(`/driver?run_id=${other.id}&vehicle_id=bus-01`)
+  await signInFromPage(page, 'driver-02', process.env.AKZHAR_DRIVER_02_PASSWORD || 'Akzhar-driver02-demo')
+  await exact('Автобус № 02').waitFor()
+  const view = await request(driver, '/driver/snapshot')
+  assert.equal(view.run_id, run.id)
+  assert.equal(view.vehicle.trip_id, bus.trip_id)
+  assert.deepEqual(view.peers.map((item) => item.vehicle_id), ['bus-01'])
+  assert.ok(view.peers.every((peer) => !('trip_id' in peer) && !('load' in peer)))
+  assert.deepEqual(view.commands.map((item) => item.id), [decision.id])
+
+  await request(driver, '/runs', 'GET', undefined, 403)
+  await request(driver, path + '/snapshot', 'GET', undefined, 403)
+  await request(driver, path + '/stream', 'GET', undefined, 403)
+  await request(driver, path + '/events', 'GET', undefined, 403)
+  await request(driver, path + '/advance', 'POST', { simulation_seconds: 60 }, 403)
+  await request(driver, path + '/driver-commands', 'POST', hold, 403)
+  await request(driver, '/driver-assignments/bus-02', 'PUT', { run_id: other.id }, 403)
+  await request(driver, `/runs/${other.id}/driver-commands/${decision.id}/receipt/bus-02`, 'PUT', undefined, 403)
+  await request(driver, `${path}/driver-commands/${decision.id}/receipt/bus-01`, 'PUT', undefined, 403)
+  await page.goto(`/?run_id=${other.id}&vehicle_id=bus-01`)
+  await exact('Автобус № 02').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Каталог прогонов' }).count(), 0)
+
+  let held
+  for (let step = 0; step < 60 && !held; step++) {
+    const next = await request(dispatcher, path + '/advance', 'POST', { simulation_seconds: 5 })
+    held = next.vehicles.find((item) => item.vehicle_id === 'bus-02' && item.hold_departure_seconds > 0)
+  }
+  assert.ok(held)
+  const map = page.getByRole('region', { name: 'Автобусы на вашей линии' })
+  await map.getByRole('button', { name: 'Ваш автобус · Автобус № 02' }).waitFor()
+  await map.getByRole('button', { name: 'Автобус № 01', exact: true }).waitFor()
+  await page.locator('.driver-command-detail').getByText('Улица 3-я · дополнительная пауза 60 с', { exact: true }).waitFor()
+  await page.locator('.driver-departure').getByText(`${held.departure_seconds} с`, { exact: true }).waitFor()
+  const mapBox = await map.locator('.live-map-wrap').boundingBox()
+  assert.ok(mapBox.height > 400 && mapBox.y + 400 < 844)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  if (process.env.DISPATCHER_SCREENSHOTS) {
+    await page.screenshot({ path: `${process.env.DISPATCHER_SCREENSHOTS}/driver-390-peers.png` })
+  }
+
+  const snapshotPattern = '**/api/v1/driver/snapshot'
+  const cut = (route) => route.abort('failed')
+  await page.route(snapshotPattern, cut)
+  const disconnected = page.getByRole('alert').filter({ hasText: /Нет связи/ })
+  await disconnected.getByText(/последний снимок [1-9]\d* с назад/).waitFor()
+  const confirm = page.getByRole('button', { name: 'Подтвердить получение' })
+  assert.ok(await confirm.isDisabled())
+  await page.unroute(snapshotPattern, cut)
+  await disconnected.waitFor({ state: 'hidden' })
+  await confirm.click()
   await exact('Получение подтверждено').waitFor()
   await page.reload()
   await exact('Получение подтверждено').waitFor()
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click()
+  await page.getByRole('heading', { name: 'Вход в систему' }).waitFor()
+  await request(driver, '/driver/snapshot', 'GET', undefined, 401)
 
-  const run = await request('/runs', { scenario_id: 'a7-headway', policy: 'FIXED', seed: 42 })
-  const path = '/runs/' + run.id
-  await request(path + '/control', { action: 'run' })
-  await request(path + '/control', { action: 'pause' })
-  let decision
-  for (let step = 0; step < 119 && !decision; step++) {
-    await request(path + '/advance', { simulation_seconds: 60 })
-    const { items } = await request(path + '/recommendations')
-    const hold = items.find(({ kind, status }) => kind === 'HOLD' && status === 'available')
-    if (hold) {
-      decision = await request(path + '/decisions',
-        { recommendation_id: hold.id, choice: 'accept', actor: 'driver-browser-check' },
-        { 'Idempotency-Key': 'driver-browser-check' })
-    }
-  }
-  assert.ok(decision, 'Ожидалось доступное удержание в сценарии сбоя интервалов')
-  const snapshot = await request(path + '/snapshot')
-  assert.equal(snapshot.target_headway_seconds, 240)
-  const command = snapshot.driver_holds.find((hold) => hold.id === decision.id)
-  assert.ok(command)
-  await page.goto('/?mode=driver&run_id=' + run.id)
-  await exact('Данные симуляции').waitFor()
-  await page.getByLabel('Автобус').selectOption(command.vehicle_id)
-  await exact('31').waitFor()
-  assert.match(await page.locator('.driver-interval dd').first().innerText(), /4мин 00с/)
-  const observed = snapshot.vehicles.find((bus) => bus.vehicle_id === command.vehicle_id)
-  const network = await request('/network')
-  await page.locator('.driver-stop').getByText(network.stops.find((stop) => stop.id === observed.next_stop_id).name, { exact: true }).waitFor()
-  await button('Открыть').click()
-  assert.equal(await confirm().isDisabled(), true)
-  let stopped = false
-  for (let i = 0; i < 90 && !stopped; i++) {
-    const next = await request(path + '/advance', { simulation_seconds: 5 })
-    stopped = next.vehicles.some((bus) => bus.vehicle_id === command.vehicle_id && bus.stopped_at_id === command.stop_id)
-  }
-  assert.ok(stopped, 'Автобус должен прибыть к указанной остановке')
-  await waitForConfirmationEnabled()
-  const arrived = await request(path + '/snapshot')
-  const measurement = arrived.measurements.findLast((row) =>
-    row.vehicle_id === command.vehicle_id && row.stop_id === command.stop_id)
-  assert.ok(Number.isFinite(measurement?.headway_minutes.value))
-  const seconds = Math.round(measurement.headway_minutes.value * 60)
-  const interval = `${Math.floor(seconds / 60)}мин ${String(seconds % 60).padStart(2, '0')}с`
-  assert.equal(await page.locator('.driver-interval dd').last().innerText(), interval)
-  await confirm().click()
-  await exact('Получение подтверждено').waitFor()
-  await exact('Оставайтесь на остановке').waitFor()
-  const after = await request(path + '/advance', { simulation_seconds: 120 })
-  assert.ok(!after.driver_holds.some((hold) => hold.id === command.id))
-  await exact('Следуйте по маршруту').waitFor()
-  await noOverflow()
-  await button('Режим Диспетчер').click()
-  await page.getByRole('heading', { name: 'Карта направления' }).waitFor()
-  assert.ok(page.url().includes('run_id=' + run.id))
-  assert.deepEqual(pageErrors, [])
-  console.log('Chromium 390 px: режимы, карта, каталог, сравнение, демонстрация и команда реальной симуляции проверены.')
+  const dispatchPage = await dispatcher.newPage()
+  await dispatchPage.goto(`/driver?run_id=${run.id}&vehicle_id=bus-02`)
+  await dispatchPage.getByRole('button', { name: 'Каталог прогонов' }).waitFor()
+  assert.deepEqual(failures, [])
+  console.log(`Chromium 390 px: назначение, другая роль и автобус, потеря связи, карта, подтверждение и выход проверены. Остаток ${held.departure_seconds} с.`)
 } finally {
   await browser.close()
 }

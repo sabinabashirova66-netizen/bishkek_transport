@@ -41,7 +41,11 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     try:
         command.upgrade(Config("db/alembic.ini"), "head")
         seed.seed()
+        monkeypatch.setenv("AKZHAR_DISPATCHER_PASSWORD", "pytest-dispatch")
         with TestClient(main.app) as test_client:
+            assert test_client.post("/api/v1/session", json={
+                "username": "dispatcher", "password": "pytest-dispatch",
+            }).status_code == 200
             yield test_client
     finally:
         engine.dispose()
@@ -463,7 +467,10 @@ def test_sse_reconnect_after_live_disconnect(client: TestClient) -> None:
                 frames.append(message["body"].decode())
                 incoming.put_nowait({"type": "http.disconnect"})
 
-        headers = [] if last_id is None else [(b"last-event-id", str(last_id).encode())]
+        cookie = client.cookies.get("akzhar_session")
+        headers = [(b"cookie", f"akzhar_session={cookie}".encode())]
+        if last_id is not None:
+            headers.append((b"last-event-id", str(last_id).encode()))
         await asyncio.wait_for(main.app({
             "type": "http", "method": "GET", "scheme": "http", "path": f"{path}/stream",
             "query_string": b"", "headers": headers, "server": ("testserver", 80),

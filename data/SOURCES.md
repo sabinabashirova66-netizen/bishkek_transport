@@ -57,3 +57,9 @@
 - `apps/web/public/data/map/` — копия этих данных для офлайн-показа MapLibre.
 
 В приложении атрибуция OSM постоянно видна. URL `tile.openstreetmap.org` нигде не используется: это соответствует [политике тайлов OSMF](https://operations.osmfoundation.org/policies/tiles/), запрещающей bulk download/prefetch.
+
+### Городская подложка «Городские линии»
+
+`apps/web/public/data/map/bishkek.geojson` содержит улицы, парки, водоёмы, каналы и железные дороги в пределах Бишкека. Это выборка из набора OpenStreetMap, опубликованного Geofabrik под ODbL 1.0. Дата исходной выгрузки и границы выборки включены в метаданные GeoJSON. Подложка и геометрия учебных маршрутов загружаются с локального сервера.
+
+Для обновления скачайте `kyrgyzstan-latest.osm.pbf`, установите Python-пакет `osmium` в отдельном окружении и выполните `python scripts/build-city-basemap.py путь/к/kyrgyzstan-latest.osm.pbf`. [Выгрузка Geofabrik](https://download.geofabrik.de/asia/kyrgyzstan.html)

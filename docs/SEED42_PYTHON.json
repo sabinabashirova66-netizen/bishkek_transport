@@ -1,0 +1,1518 @@
+{
+  "normal": {
+    "time": "2026-12-05T01:12:00Z",
+    "delays": [],
+    "arrivals": [
+      [
+        "bus-01-trip-1",
+        "2026-12-05T01:01:47Z",
+        null
+      ],
+      [
+        "bus-02-trip-1",
+        "2026-12-05T01:05:51Z",
+        4.066666666666666
+      ],
+      [
+        "bus-03-trip-1",
+        "2026-12-05T01:09:49Z",
+        3.966666666666667
+      ]
+    ],
+    "journal": [
+      [
+        1,
+        "2026-12-05T01:00:00Z",
+        "RUN_STATUS",
+        {}
+      ],
+      [
+        2,
+        "2026-12-05T01:00:00Z",
+        "RUN_STATUS",
+        {}
+      ],
+      [
+        3,
+        "2026-12-05T01:00:00Z",
+        "RUN_STATUS",
+        {}
+      ],
+      [
+        4,
+        "2026-12-05T01:00:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        5,
+        "2026-12-05T01:00:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        6,
+        "2026-12-05T01:00:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        7,
+        "2026-12-05T01:01:47Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        8,
+        "2026-12-05T01:01:47Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        9,
+        "2026-12-05T01:01:47Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-01-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        10,
+        "2026-12-05T01:03:36Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        11,
+        "2026-12-05T01:03:36Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        12,
+        "2026-12-05T01:03:36Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        13,
+        "2026-12-05T01:04:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        14,
+        "2026-12-05T01:04:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-02-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        15,
+        "2026-12-05T01:04:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-02-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        16,
+        "2026-12-05T01:05:23Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        17,
+        "2026-12-05T01:05:23Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        18,
+        "2026-12-05T01:05:23Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        19,
+        "2026-12-05T01:05:51Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        20,
+        "2026-12-05T01:05:51Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-02-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        21,
+        "2026-12-05T01:05:51Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-02-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        22,
+        "2026-12-05T01:07:10Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        23,
+        "2026-12-05T01:07:10Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-tb-hospital",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        24,
+        "2026-12-05T01:07:10Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-tb-hospital",
+          "trip_id": "bus-01-trip-1",
+          "count": 3
+        }
+      ],
+      [
+        25,
+        "2026-12-05T01:07:40Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        26,
+        "2026-12-05T01:07:40Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-02-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        27,
+        "2026-12-05T01:07:40Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-02-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        28,
+        "2026-12-05T01:08:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-03",
+          "trip_id": "bus-03-trip-1"
+        }
+      ],
+      [
+        29,
+        "2026-12-05T01:08:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        30,
+        "2026-12-05T01:08:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-03-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        31,
+        "2026-12-05T01:09:03Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        32,
+        "2026-12-05T01:09:03Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-equestrian-school",
+          "trip_id": "bus-01-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        33,
+        "2026-12-05T01:09:03Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-equestrian-school",
+          "trip_id": "bus-01-trip-1",
+          "count": 3
+        }
+      ],
+      [
+        34,
+        "2026-12-05T01:09:32Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        35,
+        "2026-12-05T01:09:32Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-02-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        36,
+        "2026-12-05T01:09:32Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-02-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        37,
+        "2026-12-05T01:09:49Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-03",
+          "trip_id": "bus-03-trip-1"
+        }
+      ],
+      [
+        38,
+        "2026-12-05T01:09:49Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        39,
+        "2026-12-05T01:09:49Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-03-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        40,
+        "2026-12-05T01:10:57Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        41,
+        "2026-12-05T01:10:57Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "trip_id": "bus-01-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        42,
+        "2026-12-05T01:10:57Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "trip_id": "bus-01-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        43,
+        "2026-12-05T01:11:22Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        44,
+        "2026-12-05T01:11:22Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-tb-hospital",
+          "trip_id": "bus-02-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        45,
+        "2026-12-05T01:11:22Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-tb-hospital",
+          "trip_id": "bus-02-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        46,
+        "2026-12-05T01:11:38Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-03",
+          "trip_id": "bus-03-trip-1"
+        }
+      ],
+      [
+        47,
+        "2026-12-05T01:11:38Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        48,
+        "2026-12-05T01:11:38Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-03-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        49,
+        "2026-12-05T01:12:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-04",
+          "trip_id": "bus-04-trip-1"
+        }
+      ],
+      [
+        50,
+        "2026-12-05T01:12:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-04",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-04-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        51,
+        "2026-12-05T01:12:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-04",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-04-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        52,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        53,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        54,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        55,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        56,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        57,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ]
+    ]
+  },
+  "traffic": {
+    "time": "2026-12-05T01:12:00Z",
+    "delays": [
+      {
+        "from_stop_id": "stop-akzhar-terminal",
+        "to_stop_id": "stop-akzhar-3rd-street",
+        "base_seconds": 102,
+        "extra_seconds": 135
+      }
+    ],
+    "arrivals": [
+      [
+        "bus-01-trip-1",
+        "2026-12-05T01:01:47Z",
+        null
+      ],
+      [
+        "bus-02-trip-1",
+        "2026-12-05T01:08:06Z",
+        6.316666666666666
+      ],
+      [
+        "bus-03-trip-1",
+        "2026-12-05T01:09:49Z",
+        1.7166666666666666
+      ]
+    ],
+    "journal": [
+      [
+        1,
+        "2026-12-05T01:00:00Z",
+        "RUN_STATUS",
+        {}
+      ],
+      [
+        2,
+        "2026-12-05T01:00:00Z",
+        "RUN_STATUS",
+        {}
+      ],
+      [
+        3,
+        "2026-12-05T01:00:00Z",
+        "RUN_STATUS",
+        {}
+      ],
+      [
+        4,
+        "2026-12-05T01:00:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        5,
+        "2026-12-05T01:00:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        6,
+        "2026-12-05T01:00:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        7,
+        "2026-12-05T01:01:47Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        8,
+        "2026-12-05T01:01:47Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        9,
+        "2026-12-05T01:01:47Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-01-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        10,
+        "2026-12-05T01:03:36Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        11,
+        "2026-12-05T01:03:36Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        12,
+        "2026-12-05T01:03:36Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        13,
+        "2026-12-05T01:04:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        14,
+        "2026-12-05T01:04:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-02-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        15,
+        "2026-12-05T01:04:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-02-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        16,
+        "2026-12-05T01:05:23Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        17,
+        "2026-12-05T01:05:23Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        18,
+        "2026-12-05T01:05:23Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        19,
+        "2026-12-05T01:07:10Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        20,
+        "2026-12-05T01:07:10Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-tb-hospital",
+          "trip_id": "bus-01-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        21,
+        "2026-12-05T01:07:10Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-tb-hospital",
+          "trip_id": "bus-01-trip-1",
+          "count": 3
+        }
+      ],
+      [
+        22,
+        "2026-12-05T01:08:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-03",
+          "trip_id": "bus-03-trip-1"
+        }
+      ],
+      [
+        23,
+        "2026-12-05T01:08:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        24,
+        "2026-12-05T01:08:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-03-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        25,
+        "2026-12-05T01:08:06Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        26,
+        "2026-12-05T01:08:06Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-02-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        27,
+        "2026-12-05T01:08:06Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-02-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        28,
+        "2026-12-05T01:09:03Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        29,
+        "2026-12-05T01:09:03Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-equestrian-school",
+          "trip_id": "bus-01-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        30,
+        "2026-12-05T01:09:03Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-equestrian-school",
+          "trip_id": "bus-01-trip-1",
+          "count": 3
+        }
+      ],
+      [
+        31,
+        "2026-12-05T01:09:49Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-03",
+          "trip_id": "bus-03-trip-1"
+        }
+      ],
+      [
+        32,
+        "2026-12-05T01:09:49Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        33,
+        "2026-12-05T01:09:49Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-akzhar-3rd-street",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        34,
+        "2026-12-05T01:09:57Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        35,
+        "2026-12-05T01:09:57Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-02-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        36,
+        "2026-12-05T01:09:57Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-02-trip-1",
+          "count": 4
+        }
+      ],
+      [
+        37,
+        "2026-12-05T01:10:57Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-1"
+        }
+      ],
+      [
+        38,
+        "2026-12-05T01:10:57Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "trip_id": "bus-01-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        39,
+        "2026-12-05T01:10:57Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "trip_id": "bus-01-trip-1",
+          "count": 2
+        }
+      ],
+      [
+        40,
+        "2026-12-05T01:11:36Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-03",
+          "trip_id": "bus-03-trip-1"
+        }
+      ],
+      [
+        41,
+        "2026-12-05T01:11:36Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        42,
+        "2026-12-05T01:11:36Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-03",
+          "stop_id": "stop-elebesova-north",
+          "trip_id": "bus-03-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        43,
+        "2026-12-05T01:11:53Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-02",
+          "trip_id": "bus-02-trip-1"
+        }
+      ],
+      [
+        44,
+        "2026-12-05T01:11:53Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-02-trip-1",
+          "count": 1
+        }
+      ],
+      [
+        45,
+        "2026-12-05T01:11:53Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-substation",
+          "trip_id": "bus-02-trip-1",
+          "count": 3
+        }
+      ],
+      [
+        46,
+        "2026-12-05T01:12:00Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-04",
+          "trip_id": "bus-04-trip-1"
+        }
+      ],
+      [
+        47,
+        "2026-12-05T01:12:00Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-04",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-04-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        48,
+        "2026-12-05T01:12:00Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-04",
+          "stop_id": "stop-akzhar-terminal",
+          "trip_id": "bus-04-trip-1",
+          "count": 0
+        }
+      ],
+      [
+        49,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        50,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        51,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        52,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        53,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ],
+      [
+        54,
+        "2026-12-05T01:12:00Z",
+        "RECOMMENDATION_CREATED",
+        {}
+      ]
+    ]
+  },
+  "HOLD": {
+    "time": "2026-12-05T01:41:00Z",
+    "initial": "pending",
+    "fleet": [
+      12,
+      12
+    ],
+    "reserves": [
+      1,
+      1
+    ],
+    "alerts": [],
+    "limited_boardings": 0,
+    "execution": [
+      [
+        619,
+        "2026-12-05T01:41:49Z",
+        "DECISION_EXECUTION",
+        {
+          "vehicle_id": "bus-11",
+          "stop_id": "stop-akzhar-3rd-street",
+          "execution_status": "applied",
+          "source_route_id": null,
+          "destination_route_id": null
+        }
+      ]
+    ]
+  },
+  "DISPATCH_RESERVE": {
+    "time": "2026-12-05T01:13:00Z",
+    "initial": "pending",
+    "fleet": [
+      12,
+      13
+    ],
+    "reserves": [
+      1,
+      0
+    ],
+    "alerts": [
+      [
+        "CAPACITY_RISK",
+        "stop-elebesova-north",
+        [
+          "bus-03-trip-1"
+        ]
+      ],
+      [
+        "CAPACITY_RISK",
+        "stop-equestrian-school",
+        [
+          "bus-01-trip-1"
+        ]
+      ],
+      [
+        "CAPACITY_RISK",
+        "stop-tb-hospital",
+        [
+          "bus-01-trip-1",
+          "bus-02-trip-1"
+        ]
+      ],
+      [
+        "CAPACITY_RISK",
+        "stop-vitebskaya",
+        [
+          "bus-01-trip-1"
+        ]
+      ]
+    ],
+    "limited_boardings": 5,
+    "execution": [
+      [
+        101,
+        "2026-12-05T01:13:01Z",
+        "DECISION_EXECUTION",
+        {
+          "vehicle_id": "bus-13",
+          "stop_id": null,
+          "execution_status": "applied",
+          "source_route_id": null,
+          "destination_route_id": null
+        }
+      ]
+    ]
+  },
+  "manual_hold": {
+    "initial": "pending",
+    "receipt": "pending",
+    "acknowledged_at": "2026-12-05T01:05:10Z",
+    "fleets": [
+      [
+        [
+          "route-31u-training",
+          3,
+          240.0
+        ],
+        [
+          "route-32u-training",
+          2,
+          480.0
+        ]
+      ],
+      [
+        [
+          "route-31u-training",
+          3,
+          240.0
+        ],
+        [
+          "route-32u-training",
+          2,
+          480.0
+        ]
+      ],
+      [
+        [
+          "route-31u-training",
+          3,
+          240.0
+        ],
+        [
+          "route-32u-training",
+          2,
+          480.0
+        ]
+      ]
+    ],
+    "roster": [
+      {
+        "route-31u-training": [
+          "bus-01",
+          "bus-02",
+          "bus-03"
+        ],
+        "route-32u-training": [
+          "bus-32-01",
+          "bus-32-02"
+        ]
+      },
+      {
+        "route-31u-training": [
+          "bus-01",
+          "bus-02",
+          "bus-03"
+        ],
+        "route-32u-training": [
+          "bus-32-01",
+          "bus-32-02"
+        ]
+      },
+      {
+        "route-31u-training": [
+          "bus-01",
+          "bus-02",
+          "bus-03"
+        ],
+        "route-32u-training": [
+          "bus-32-01",
+          "bus-32-02"
+        ]
+      }
+    ],
+    "route_after": "route-31u-training",
+    "trip_after": "bus-02-trip-1",
+    "journal": [
+      [
+        38,
+        "2026-12-05T01:04:00Z",
+        "DECISION_RECORDED",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-3rd-street",
+          "execution_status": "pending",
+          "source_route_id": "route-31u-training",
+          "destination_route_id": null
+        }
+      ],
+      [
+        48,
+        "2026-12-05T01:05:10Z",
+        "DRIVER_COMMAND_ACKNOWLEDGED",
+        {
+          "vehicle_id": "bus-02"
+        }
+      ],
+      [
+        55,
+        "2026-12-05T01:06:18Z",
+        "DECISION_EXECUTION",
+        {
+          "vehicle_id": "bus-02",
+          "stop_id": "stop-akzhar-3rd-street",
+          "execution_status": "applied",
+          "source_route_id": "route-31u-training",
+          "destination_route_id": null
+        }
+      ]
+    ],
+    "seconds_until_departure": 68
+  },
+  "transfer": {
+    "initial": "pending",
+    "receipt": "pending",
+    "acknowledged_at": "2026-12-05T01:01:00Z",
+    "fleets": [
+      [
+        [
+          "route-31u-training",
+          3,
+          240.0
+        ],
+        [
+          "route-32u-training",
+          2,
+          480.0
+        ]
+      ],
+      [
+        [
+          "route-31u-training",
+          3,
+          240.0
+        ],
+        [
+          "route-32u-training",
+          2,
+          480.0
+        ]
+      ],
+      [
+        [
+          "route-31u-training",
+          2,
+          360.0
+        ],
+        [
+          "route-32u-training",
+          3,
+          320.0
+        ]
+      ]
+    ],
+    "roster": [
+      {
+        "route-31u-training": [
+          "bus-01",
+          "bus-02",
+          "bus-03"
+        ],
+        "route-32u-training": [
+          "bus-32-01",
+          "bus-32-02"
+        ]
+      },
+      {
+        "route-31u-training": [
+          "bus-01",
+          "bus-02",
+          "bus-03"
+        ],
+        "route-32u-training": [
+          "bus-32-01",
+          "bus-32-02"
+        ]
+      },
+      {
+        "route-31u-training": [
+          "bus-02",
+          "bus-03"
+        ],
+        "route-32u-training": [
+          "bus-01",
+          "bus-32-01",
+          "bus-32-02"
+        ]
+      }
+    ],
+    "route_after": "route-32u-training",
+    "trip_after": "bus-01-trip-2",
+    "journal": [
+      [
+        17,
+        "2026-12-05T01:01:00Z",
+        "DECISION_RECORDED",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "execution_status": "pending",
+          "source_route_id": "route-31u-training",
+          "destination_route_id": "route-32u-training"
+        }
+      ],
+      [
+        18,
+        "2026-12-05T01:01:00Z",
+        "DRIVER_COMMAND_ACKNOWLEDGED",
+        {
+          "vehicle_id": "bus-01"
+        }
+      ],
+      [
+        61,
+        "2026-12-05T01:06:47Z",
+        "DECISION_EXECUTION",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "execution_status": "applied",
+          "source_route_id": "route-31u-training",
+          "destination_route_id": "route-32u-training"
+        }
+      ]
+    ],
+    "activation_events": [
+      [
+        61,
+        "2026-12-05T01:06:47Z",
+        "DECISION_EXECUTION",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "execution_status": "applied",
+          "source_route_id": "route-31u-training",
+          "destination_route_id": "route-32u-training"
+        }
+      ],
+      [
+        62,
+        "2026-12-05T01:06:47Z",
+        "GPS",
+        {
+          "vehicle_id": "bus-01",
+          "trip_id": "bus-01-trip-2",
+          "route_id": "route-32u-training"
+        }
+      ],
+      [
+        63,
+        "2026-12-05T01:06:47Z",
+        "ALIGHT",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "trip_id": "bus-01-trip-2",
+          "count": 0,
+          "route_id": "route-32u-training"
+        }
+      ],
+      [
+        64,
+        "2026-12-05T01:06:47Z",
+        "BOARD",
+        {
+          "vehicle_id": "bus-01",
+          "stop_id": "stop-vitebskaya",
+          "trip_id": "bus-01-trip-2",
+          "count": 12,
+          "route_id": "route-32u-training"
+        }
+      ]
+    ]
+  },
+  "forbidden": {
+    "error": {
+      "code": "409",
+      "message": "В сценарии нет согласованной точки перехода.",
+      "details": null
+    },
+    "fleets": [
+      [
+        "route-31u-training",
+        3,
+        240.0
+      ],
+      [
+        "route-32u-training",
+        2,
+        480.0
+      ]
+    ],
+    "roster": {
+      "route-31u-training": [
+        "bus-01",
+        "bus-02",
+        "bus-03"
+      ],
+      "route-32u-training": [
+        "bus-32-01",
+        "bus-32-02"
+      ]
+    },
+    "decision_events": []
+  }
+}

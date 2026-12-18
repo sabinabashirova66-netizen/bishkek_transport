@@ -1,4 +1,4 @@
-import type { AdvanceRequest, Comparison, ComparisonCreate, ControlRequest, Decision, DecisionCreate, DriverCommand, DriverCommandCreate, EventPage, ExperimentCreate, ExperimentGroup, Health, Network, RecommendationList, Run, RunCreate, RunFilters, RunMetrics, RunPage, ScenarioCatalog, Snapshot } from './types'
+import type { AdvanceRequest, Comparison, ComparisonCreate, ControlRequest, Decision, DecisionCreate, DriverCommand, DriverCommandCreate, DriverView, EventPage, ExperimentCreate, ExperimentGroup, Health, Network, RecommendationList, Run, RunCreate, RunFilters, RunMetrics, RunPage, ScenarioCatalog, Snapshot, WorkspaceIdentity } from './types'
 
 export class ApiClientError extends Error {
   constructor(message: string, public readonly status: number, public readonly code = 'HTTP_ERROR', public readonly details?: Record<string, unknown> | null) { super(message) }
@@ -25,6 +25,13 @@ export class ApiClient {
     headers.set('Content-Type', 'application/json')
     return { method, headers, body: JSON.stringify(body) }
   }
+  session = () => this.request<WorkspaceIdentity>('/session')
+  login = (username: string, password: string) =>
+    this.request<WorkspaceIdentity>('/session', this.json('POST', { username, password }))
+  logout = () => this.response('/session', { method: 'DELETE' })
+  driverSnapshot = (signal?: AbortSignal) => this.request<DriverView>('/driver/snapshot', { signal })
+  assignDriver = (vehicleId: string, runId: string) =>
+    this.response(`/driver-assignments/${encodeURIComponent(vehicleId)}`, this.json('PUT', { run_id: runId }))
   health = () => this.request<Health>('/health')
   network = () => this.request<Network>('/network')
   scenarios = () => this.request<ScenarioCatalog>('/scenarios')

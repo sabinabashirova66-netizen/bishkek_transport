@@ -18,7 +18,7 @@ from apps.api.observations import Observations
 from apps.api.recommender import HOLD_LIMIT_SECONDS, Command
 from apps.api.route_geometry import RouteGeometry
 from apps.api.scenario_config import ScenarioConfig
-from apps.api.schemas import Observation, RunMetrics
+from apps.api.schemas import Observation, RoadDelay, RunMetrics
 
 DURATION = 7200
 TRAFFIC_WINDOW = 300
@@ -87,6 +87,7 @@ class _Bus:
     short_turn: tuple[int, int] | None = None
     hold: tuple[int, int, Callable[[int, bool], None]] | None = None
     release: Callable[[int, bool], None] | None = None
+    hold_active: bool = False
     holding_until_departure: Callable[[int, bool], None] | None = None
     transfer: tuple["Simulation", Callable[[int, bool], None]] | None = None
     removed: bool = False
@@ -134,6 +135,25 @@ class Simulation:
     @property
     def manifest_hash(self) -> str:
         return self._manifest.digest
+
+    def _current_traffic(self) -> tuple[int, ...]:
+        bucket = min(self.second // self._manifest.traffic_window, len(self._manifest.traffic) - 1)
+        return self._manifest.traffic[bucket]
+
+    def road_delays(self) -> list[RoadDelay]:
+        return [
+            RoadDelay(
+                from_stop_id=self._stops[leg][0], to_stop_id=self._stops[leg + 1][0],
+                base_seconds=self._leg_seconds, extra_seconds=delay,
+            )
+            for leg, delay in enumerate(self._current_traffic()) if delay > 0
+        ]
+
+    def hold_departure_times(self) -> dict[str, int]:
+        return {
+            bus.id: bus.departure - self.second
+            for bus in self._buses if bus.hold_active and not bus.removed and bus.departure > self.second
+        }
 
     def arrival_estimates(self) -> tuple[tuple[str, datetime], ...]:
         return tuple((bus.id, timestamp(bus.arrival)) for bus in self._buses
@@ -340,6 +360,7 @@ class Simulation:
             result(self.second, not terminal)
             if not terminal:
                 dwell += delay
+                bus.hold_active = True
             bus.hold = None
         if start and bus.release is not None:
             bus.release(self.second, True)
@@ -389,6 +410,7 @@ class Simulation:
 
     def _depart(self, index: int) -> None:
         bus = self._buses[index]
+        bus.hold_active = False
         assert bus.trip is not None
         if bus.holding_until_departure is not None:
             bus.holding_until_departure(self.second, True)
@@ -397,8 +419,7 @@ class Simulation:
             self._departures[bus.stop].append(self.second)
         if len(bus.onboard) == self._config.capacity:
             self._full_segments.add((self._stops[bus.stop][0], bus.trip))
-        bucket = min(self.second // self._manifest.traffic_window, len(self._manifest.traffic) - 1)
-        bus.arrival = self.second + self._leg_seconds + self._manifest.traffic[bucket][bus.stop]
+        bus.arrival = self.second + self._leg_seconds + self._current_traffic()[bus.stop]
         self._schedule(bus.arrival, "arrive", index)
 
     def _return(self, index: int) -> None:
@@ -419,6 +440,13 @@ class Simulation:
             self._schedule(self.second + bus.short_turn[1], "reserve_ready", index)
         else:
             self._schedule(max(self.second + self._cycle // 4, bus.trip_start + self._cycle), "start", index)
+
+    def departure_times(self) -> dict[str, int]:
+        return {
+            bus.id: bus.departure - self.second
+            for bus in self._buses
+            if bus.trip is not None and bus.next_stop is not None and self.second < bus.departure
+        }
 
     def stopped_vehicles(self) -> dict[str, str]:
         return {

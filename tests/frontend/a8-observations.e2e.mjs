@@ -1,3 +1,4 @@
+import { signIn } from './workspace-login.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 
@@ -28,6 +29,7 @@ async function createRun(page, status) {
 
 try {
   const page = await browser.newPage({ baseURL: baseUrl })
+  await signIn(page.request)
   await page.goto(baseUrl)
   const scenario = page.getByLabel('Сценарий', { exact: true })
   await scenario.selectOption('a7-overload')
@@ -110,7 +112,7 @@ try {
     await page.getByText(load === null ? '—' : `${Math.round(load / vehicle.capacity * 100)}%`, { exact: true }).and(marker).waitFor()
     await marker.evaluate((element) => element.click())
     const panel = page.locator('.map-detail-panel')
-    await panel.getByText(load === null ? 'Загрузка · Нет данных' : `Загрузка · ${load} из ${vehicle.capacity} пасс.`,
+    await panel.getByText(load === null ? 'Загрузка · Нет данных' : `Занято мест ${Math.round(load / vehicle.capacity * 100)}% · ${load} из ${vehicle.capacity} мест`,
       { exact: true }).waitFor()
     await panel.getByText(new RegExp(sourceLabels[source])).first().waitFor()
     await panel.getByText(new RegExp('Качество: ' + qualityLabels[vehicle.load.confidence])).waitFor()
@@ -131,7 +133,8 @@ try {
     lastRunId = run.id
     console.log(mode, doorFailure, source, coverage)
   }
-  const freshPage = await browser.newPage()
+  const freshPage = await browser.newPage({ baseURL: baseUrl })
+  await signIn(freshPage.request)
   await freshPage.goto(new URL(`?run_id=${lastRunId}`, baseUrl).href)
   await freshPage.locator('.saved-run-settings').getByText('Отказ источников', { exact: true }).waitFor()
 } finally {

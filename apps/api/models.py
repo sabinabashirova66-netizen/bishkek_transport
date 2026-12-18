@@ -378,3 +378,18 @@ class ComparisonRunRecord(Base):
 
     comparison_id: Mapped[str] = mapped_column(String(80), ForeignKey("comparisons.id"), primary_key=True)
     run_id: Mapped[str] = mapped_column(String(80), ForeignKey("run_metrics.run_id"), primary_key=True)
+
+
+class WorkspaceSessionRecord(Base):
+    __tablename__ = "workspace_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(String(32))
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime(), index=True)
+
+
+class DriverAssignmentRecord(Base):
+    __tablename__ = "driver_assignments"
+
+    username: Mapped[str] = mapped_column(String(32), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(80), ForeignKey("runs.id"))

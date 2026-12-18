@@ -1,3 +1,4 @@
+import { vehicleName } from '../data/vehicles'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiClientError } from '../api/client'
 import type { Alert, DataValue, Decision, DecisionCreate, Network, Recommendation, RunEvent, Snapshot } from '../api/types'
@@ -49,7 +50,7 @@ function Evidence({ ids, snapshot, network, alert, expanded }: { expanded?: bool
         {kind !== 'HEADWAY_IRREGULARITY' && row.boardings.censored && <p>Места закончились, точное число ожидающих неизвестно.</p>}
       </div>)}
       {kind !== 'HEADWAY_IRREGULARITY' && linked.vehicles.map((bus) => <div key={bus.vehicle_id} className="evidence-row">
-        <strong>Автобус {bus.vehicle_id} · вместимость {bus.capacity} пасс.</strong>
+        <strong>{vehicleName(bus.vehicle_id)} · вместимость {bus.capacity} пасс.</strong>
         {numeric(bus.load) !== null && <dl><Metric label="Загрузка в снимке" value={bus.load} /></dl>}
       </div>)}
       {linked.unresolved.length > 0 && <p>Нет записей в снимке для ссылок {linked.unresolved.join(', ')}.</p>}
@@ -69,6 +70,7 @@ function Option({ item, status, disabled, confirm }: OptionProps) {
     <p>{item.reason}</p>
     {status === 'unavailable' && <p className="decision-warning">{item.unavailable_reason || 'Сервер не указал причину недоступности.'}</p>}
     {status === 'expired' && <p className="decision-warning">Срок рекомендации истёк. Обновите варианты.</p>}
+    <details className="option-details"><summary>Прогноз и ограничения</summary>
     {hold && <p>Удержание на остановке помогает выровнять интервалы и увеличивает время в пути для пассажиров в салоне. Число мест остаётся прежним.</p>}
     <h6>Прогноз</h6>
     {(hold || forecast?.headway_minutes || forecast?.in_vehicle_delay_minutes || forecast?.load_ratio || forecast?.capacity_risk)
@@ -83,6 +85,7 @@ function Option({ item, status, disabled, confirm }: OptionProps) {
     {item.constraints.length ? <ul>{item.constraints.map((constraint, index) => <li key={index}>{constraint}</li>)}</ul>
       : <p>Сервер не указал дополнительных ограничений.</p>}
     <small>Действует до {decisionTime(item.expires_at)} по времени сценария · расчёт {item.calculation_version}</small>
+    </details>
     <div className="decision-actions">
       <button type="button" className="button primary" disabled={disabled || status !== 'available'} onClick={(event) => confirm(item, 'accept', event.currentTarget)}>Принять</button>
       <button type="button" className="button secondary" disabled={disabled || status !== 'available'} onClick={(event) => confirm(item, 'reject', event.currentTarget)}>Отклонить</button>
@@ -291,32 +294,30 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo, select
   }
 
   return <div className="decisions-body">
-    <div className="decision-toolbar">
-      <p>Прогон · <strong>{runId}</strong>{snapshot && <small>Снимок на {decisionTime(snapshot.simulation_time)} · Бишкек</small>}</p>
-      <button type="button" className="button secondary" disabled={disabled} onClick={refresh}>Обновить</button>
-    </div>
     {!online && <p role="alert">Соединение потеряно. Отправка решений приостановлена.</p>}
     {terminal && <p>Приём решений по этому прогону закрыт.</p>}
     {loading && <p role="status">Обновляем рекомендации и журнал…</p>}
     {feedback && <p className="decision-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
-    <h3 id="decision-problems" tabIndex={-1}>Проблемы и варианты</h3>
+    {!snapshot?.lines?.length && <>
+    <h3 id="decision-problems" className="visually-hidden" tabIndex={-1}>Рекомендации по линии</h3>
     {requests?.recommendations.status === 'rejected' && <p role="alert">{loadError(requests.recommendations.reason,
       'Сервер пока не предоставляет рекомендации.', 'Не удалось загрузить рекомендации.')}</p>}
     {requests?.recommendations.status === 'fulfilled' && !items.length && <p>Актуальных рекомендаций нет.</p>}
     <DecisionOptions items={items.filter((item) => item.calculation_version !== 'dispatch-v1')} snapshot={snapshot} network={network} statusOf={statusOf} disabled={decisionDisabled} confirm={confirm} selectedAlertId={selectedAlertId} />
+    </>}
     <section className="decision-journal" aria-labelledby="decision-journal-title">
       <h3 id="decision-journal-title">История решений и исполнения</h3>
       {requests?.journal.status === 'rejected' && <p role="alert">{loadError(requests.journal.reason,
         'Сервер пока не предоставляет журнал.', 'Не удалось загрузить журнал.')}</p>}
       {requests?.journal.status === 'fulfilled' && !history.length && <p>В журнале пока нет решений.</p>}
-      {history.length > 0 && <ol>{history.map((entry) => {
+      {history.length > 0 && <ol>{[...history].reverse().map((entry) => {
         const command = snapshot?.driver_commands?.find((item) => item.id === entry.id)
         const stop = network?.stops.find((item) => item.id === command?.stop_id)?.name ?? command?.stop_id
         const lineName = (id: string) => network?.routes.find((item) => item.id === id)?.name ?? id
         const received = entry.acknowledged_at ?? command?.acknowledged_at
         return <li key={entry.id} data-decision-id={entry.id}>
           <strong>{command ? actionLabels[command.kind] : labels.get(entry.recommendation_id) ?? `Рекомендация ${entry.recommendation_id}`}</strong>
-          {command && <div>{command.vehicle_id} · {stop}
+          {command && <div>{vehicleName(command.vehicle_id)} · {stop}
             {command.kind === 'HOLD' && ` · ${command.seconds} с`}
             {command.source_route_id && command.destination_route_id
               && ` · ${lineName(command.source_route_id)} → ${lineName(command.destination_route_id)}`}
@@ -358,9 +359,7 @@ export function DecisionPanel({ api, runId, snapshot, demo, network, online, sel
 
   const source = runId ? { runId, api } : fixture
   return <aside className="recommendation-card" aria-labelledby="recommendation-title">
-    <header className="card-heading"><div><h2 id="recommendation-title">Решения диспетчера</h2>
-      <p>{demo ? 'Учебный прогон · данные для разработки' : 'Рекомендации и журнал прогона'}</p>
-    </div></header>
+    <header className="card-heading"><h2 id="recommendation-title">{snapshot?.lines?.length ? 'Журнал команд' : 'Рекомендации'}</h2></header>
     {source ? <DecisionRun key={source.runId} {...source} online={online} network={network} sharedSnapshot={snapshot} demo={demo} selectedAlertId={selectedAlertId} />
       : <div className="decisions-body" role={fixtureError ? 'alert' : 'status'}>
         {fixtureError ? 'Не удалось загрузить учебный прогон.' : demo ? 'Загружаем учебный прогон…' : 'Откройте прогон, чтобы получить рекомендации.'}

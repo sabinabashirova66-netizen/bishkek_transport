@@ -94,3 +94,30 @@ def test_final_waits_count_each_passenger_and_only_first_capacity_refusal(monkey
     assert metrics.missed_first_boarding_ratio == pytest.approx(2 / 3)
     assert metrics.overloaded_trip_count == 2
     assert metrics.mean_headway_minutes == metrics.p95_headway_minutes == 1
+
+
+def test_reported_road_delay_matches_bus_travel_time() -> None:
+    config = ScenarioConfig.model_validate_json(Path("apps/api/scenario.json").read_bytes())
+    config = config.model_copy(update={
+        "cycle_minutes": 48, "active_vehicles": 12, "traffic_jitter_seconds": 0,
+        "alternating_delay_seconds": 135,
+    })
+    baseline_observed = Observations("no-delay")
+    delayed_observed = Observations("road-delay")
+    baseline = Simulation(config.model_copy(update={"alternating_delay_seconds": 0}), STOPS, 42, baseline_observed)
+    delayed = Simulation(config, STOPS, 42, delayed_observed)
+
+    assert delayed.road_delays() == []
+    delayed.advance(240)
+    [segment] = delayed.road_delays()
+    assert (segment.from_stop_id, segment.to_stop_id, segment.extra_seconds) == ("first", "middle", 135)
+    delayed.advance(240)
+    assert delayed.road_delays() == []
+
+    delayed.advance(1000)
+    baseline.advance(1480)
+    baseline_arrival = next(row for row in baseline_observed.measurements
+                            if row.vehicle_id == "bus-02" and row.stop_id == "middle")
+    delayed_arrival = next(row for row in delayed_observed.measurements
+                           if row.vehicle_id == "bus-02" and row.stop_id == "middle")
+    assert (delayed_arrival.arrival_at - baseline_arrival.arrival_at).total_seconds() == segment.extra_seconds

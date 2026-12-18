@@ -12,6 +12,7 @@ export interface Route { id: string; name: string; direction_id: string; stop_se
 export interface Network { version: string; stops: Stop[]; routes: Route[]; road_segments?: Record<string, unknown> | null; approved_turnbacks: string[]; attribution: string }
 export type ObservationMode = 'door' | 'fare_complete' | 'fare_partial' | 'sensor_failure'
 export interface RunSettings {
+  traffic_jitter_seconds?: number
   demand_passengers_per_hour: number
   capacity: number
   active_vehicles: number
@@ -31,7 +32,7 @@ export interface Observation {
 export interface Scenario { id: string; title: string; description: string; route_id: string; time_zone?: 'Asia/Bishkek'; config_version: string; illustrative?: boolean; parameter_labels?: Record<string, string>; defaults?: RunSettings }
 export interface ScenarioCatalog { items: Scenario[] }
 export interface DataValue { value?: number | null; unit: string; status: ValueStatus; confidence: Confidence; source?: string | null; observed_at?: string | null; lower?: number | null; upper?: number | null; censored?: boolean }
-export interface VehicleState { vehicle_id: string; trip_id?: string | null; position?: Position | null; position_quality: Confidence; load: DataValue; capacity: number; next_stop_id?: string | null; stopped_at_id?: string | null; route_id?: string | null }
+export interface VehicleState { vehicle_id: string; trip_id?: string | null; position?: Position | null; position_quality: Confidence; load: DataValue; capacity: number; next_stop_id?: string | null; stopped_at_id?: string | null; departure_seconds?: number | null; hold_departure_seconds?: number | null; route_id?: string | null }
 export interface StopMeasurement { vehicle_id: string; trip_id: string; stop_id: string; arrival_at: string; boardings: DataValue; alightings: DataValue; load_after: DataValue; headway_minutes: DataValue; observation?: Observation | null }
 export interface DemandEstimate { stop_id: string; direction_id: string; window_start: string; window_end: string; passengers_per_hour: DataValue; sample_count: number; basis: string }
 export interface Alert { id: string; kind: 'HEADWAY_IRREGULARITY' | 'CAPACITY_RISK' | 'DATA_QUALITY'; severity: 'info' | 'warning' | 'critical'; message: string; stop_id?: string | null; evidence_ids: string[] }
@@ -57,7 +58,14 @@ export interface LineState {
   target_headway_seconds: number | null
   measured_headway_seconds: number | null
 }
+export interface RoadDelay {
+  from_stop_id: string
+  to_stop_id: string
+  base_seconds: number
+  extra_seconds: number
+}
 export interface Snapshot { run_id: string; sequence: number; status: RunStatus; simulation_time: string; vehicles: VehicleState[]; measurements: StopMeasurement[]; estimates: DemandEstimate[]; alerts: Alert[]; data_quality: Confidence; route_id?: string | null; target_headway_seconds?: number | null; active_vehicle_count?: number | null; available_reserve_count?: number | null; driver_holds?: DriverHold[]
+  road_delays?: RoadDelay[]
   driver_commands?: DriverCommand[]
   lines?: LineState[]
   command_availability?: CommandAvailability[]
@@ -102,4 +110,16 @@ export interface ExperimentGroup {
   status: 'created' | 'running' | 'completed' | 'failed'
   runs: ExperimentRun[]
   comparison: Comparison | null
+}
+
+export interface WorkspaceIdentity { username: string; role: 'dispatcher' | 'driver' }
+export interface PeerPosition { vehicle_id: string; position: Position; position_quality: Confidence }
+export interface DriverView {
+  vehicle_id: string
+  run_id: string | null
+  status: RunStatus | null
+  route_id: string | null
+  vehicle: VehicleState | null
+  peers: PeerPosition[]
+  commands: DriverCommand[]
 }

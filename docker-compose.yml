@@ -14,16 +14,21 @@ services:
   api:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: apps/server/Dockerfile
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://akzhar:local_dev_only@db:5432/akzhar}
+      JDBC_DATABASE_URL: ${JDBC_DATABASE_URL:-jdbc:postgresql://db:5432/${POSTGRES_DB:-akzhar}}
+      POSTGRES_USER: ${POSTGRES_USER:-akzhar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_only}
+      AKZHAR_DISPATCHER_PASSWORD: ${AKZHAR_DISPATCHER_PASSWORD:-Akzhar-dispatch-demo}
+      AKZHAR_DRIVER_01_PASSWORD: ${AKZHAR_DRIVER_01_PASSWORD:-Akzhar-driver01-demo}
+      AKZHAR_DRIVER_02_PASSWORD: ${AKZHAR_DRIVER_02_PASSWORD:-Akzhar-driver02-demo}
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import json, urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3))['database'] == 'ok'"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/api/v1/health | grep -q '\"database\":\"ok\"'"]
       interval: 3s
       retries: 20
   web:
@@ -31,11 +36,12 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     environment:
       VITE_PROXY_TARGET: http://api:8000
       VITE_DATA_SOURCE: api
     ports:
-      - "5173:5173"
+      - "127.0.0.1:${WEB_PORT:-5173}:5173"
 volumes:
   postgres_data:

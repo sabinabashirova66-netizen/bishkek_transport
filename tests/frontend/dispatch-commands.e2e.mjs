@@ -1,3 +1,4 @@
+import { signIn, signInFromPage } from './workspace-login.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 
@@ -7,7 +8,19 @@ const browser = await chromium.launch({
   executablePath: process.env.DRIVER_CHROMIUM || '/usr/bin/chromium',
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 })
-const context = await browser.newContext({ baseURL: process.env.DISPATCHER_WEB_URL || 'http://127.0.0.1:5173' })
+const baseURL = process.env.DISPATCHER_WEB_URL || 'http://127.0.0.1:5173'
+const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } })
+const driverContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+const driver = await driverContext.newPage()
+const external = []
+for (const session of [context, driverContext]) {
+  await session.route('**/*', (route) => {
+    if (new URL(route.request().url()).origin === new URL(baseURL).origin) return route.continue()
+    external.push(route.request().url())
+    return route.abort('blockedbyclient')
+  })
+}
+await signIn(context.request)
 const dispatcher = await context.newPage()
 const errors = []
 context.on('page', (page) => page.on('pageerror', (error) => errors.push(error.message)))
@@ -21,7 +34,7 @@ async function api(path, method = 'GET', data, status = 200) {
   const response = await context.request.fetch('/api/v1' + path, { method, data })
   const raw = await response.text()
   assert.equal(response.status(), status, raw)
-  return JSON.parse(raw)
+  return raw ? JSON.parse(raw) : null
 }
 
 async function create(scenario) {
@@ -46,13 +59,13 @@ function row(name) {
   return journal.getByRole('listitem').filter({ hasText: name })
 }
 
-async function acknowledge(driver, commandText) {
-  const entry = driver.locator('.driver-command-entry').filter({ hasText: commandText })
-  await entry.getByText('Ожидает подтверждения', { exact: true }).waitFor()
-  await button(entry, 'Открыть').click()
-  await button(driver, 'Подтвердить получение').click()
-  await entry.getByText('Получение подтверждено', { exact: true }).waitFor()
-  return entry
+async function acknowledge(commandText) {
+  const section = driver.locator('.driver-instruction')
+  await section.getByText(commandText).waitFor()
+  await section.getByText('Ожидает подтверждения', { exact: true }).waitFor()
+  assert.equal(await driver.evaluate(() => document.documentElement.scrollWidth), 390)
+  await button(section, 'Подтвердить получение').click()
+  await section.getByText('Получение подтверждено', { exact: true }).waitFor()
 }
 
 try {
@@ -65,23 +78,41 @@ try {
   await commands.getByText('Нет подходящего автобуса на рейсе исходной линии.').waitFor()
   await commands.getByLabel('Автобус', { exact: true }).selectOption('bus-01')
 
-  const popup = dispatcher.waitForEvent('popup')
-  await commands.getByRole('link', { name: 'Открыть вкладку водителя · bus-01' }).click()
-  const driver = await popup
-  await driver.getByText('Данные симуляции', { exact: true }).waitFor()
+  await button(commands, 'Назначить прогон').click()
+  await commands.getByText(/Прогон назначен водителю/).waitFor()
+  await driver.goto('/driver')
+  await signInFromPage(driver, 'driver-01', process.env.AKZHAR_DRIVER_01_PASSWORD || 'Akzhar-driver01-demo')
+  await driver.getByText('Ближайшая остановка', { exact: true }).waitFor()
+  const driverMap = driver.getByRole('region', { name: 'Автобусы на вашей линии' })
+  const ownMarker = driverMap.getByRole('button', { name: 'Ваш автобус · Автобус № 01' })
+  await ownMarker.waitFor()
+  assert.equal(await driverMap.locator('[data-vehicle-id^="bus-32-"]').count(), 0)
+  await dispatcher.getByText('Процент на автобусе — доля занятых мест', { exact: true }).waitFor()
   const holdRequest = dispatcher.waitForResponse((response) => response.url().endsWith('/driver-commands') && response.status() === 201)
   await button(commands, 'Удержать на 60 с').click()
   const hold = await (await holdRequest).json()
   const holdRow = row('Задержать автобус на остановке')
   await holdRow.getByText('Получение · Ожидает подтверждения').waitFor()
-  await acknowledge(driver, 'Подождите 60 с на остановке')
+  await driver.getByText('Улица 3-я · дополнительная пауза 60 с', { exact: true }).waitFor()
+  await driverMap.getByText('Ожидание', { exact: true }).waitFor()
+  await acknowledge('Улица 3-я · дополнительная пауза 60 с')
   await holdRow.getByText(/Получение · Подтверждено/).waitFor()
   await holdRow.getByText('Исполнение · Ожидает исполнения').waitFor()
   const dwelling = await step()
   assert.equal(dwelling.driver_commands.find(({ id }) => id === hold.id).execution_status, 'pending')
-  assert.equal(dwelling.vehicles.find(({ vehicle_id }) => vehicle_id === 'bus-01').stopped_at_id, 'stop-akzhar-3rd-street')
+  const heldBus = dwelling.vehicles.find(({ vehicle_id }) => vehicle_id === 'bus-01')
+  assert.equal(heldBus.stopped_at_id, 'stop-akzhar-3rd-street')
+  assert.ok(heldBus.hold_departure_seconds > 0)
+  await driver.locator('.driver-departure').getByText(`${heldBus.hold_departure_seconds} с`, { exact: true }).waitFor()
+  if (process.env.DISPATCHER_SCREENSHOTS) {
+    for (const [page, name] of [[dispatcher, 'dispatcher-1440'], [driver, 'driver-390']]) {
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.screenshot({ path: `${process.env.DISPATCHER_SCREENSHOTS}/${name}-hold.png`, animations: 'disabled' })
+    }
+  }
   await step()
   await holdRow.getByText('Исполнение · Исполнено', { exact: true }).waitFor()
+  await driver.getByText('Команда диспетчера', { exact: true }).waitFor({ state: 'hidden' })
 
   const transferRequest = dispatcher.waitForResponse((response) => response.url().endsWith('/driver-commands') && response.status() === 201)
   await button(commands, 'Отправить перевод').dblclick()
@@ -90,18 +121,19 @@ try {
   const body = transferResponse.request().postDataJSON()
   const transferRow = row('Перевести автобус на другую линию')
   await transferRow.getByText('Исполнение · Ожидает исполнения').waitFor()
-  await acknowledge(driver, 'Перейдите на линию 32У')
+  await acknowledge(/Улица Витебская · переход на 32У/)
   await transferRow.getByText(/Получение · Подтверждено/).waitFor()
   assert.equal((await api(path + '/driver-commands', 'POST', body, 201)).id, transfer.id)
   const receiptPath = `${path}/driver-commands/${transfer.id}/receipt/bus-01`
-  await api(receiptPath, 'PUT')
+  assert.equal((await driver.request.put('/api/v1' + receiptPath)).status(), 200)
+  assert.equal((await context.request.put('/api/v1' + receiptPath)).status(), 403)
   const before = await api(path + '/snapshot')
   assert.deepEqual(before.lines.map((item) => item.active_vehicle_count), [3, 2])
 
   await Promise.all([dispatcher.reload(), driver.reload()])
   await transferRow.getByText(/Получение · Подтверждено/).waitFor()
   await transferRow.getByText('Исполнение · Ожидает исполнения').waitFor()
-  await driver.locator('.driver-command-entry').filter({ hasText: 'Перейдите на линию 32У' })
+  await driver.locator('.driver-instruction').filter({ hasText: 'переход на 32У' })
     .getByText('Получение подтверждено').waitFor()
 
   let after = before
@@ -128,10 +160,14 @@ try {
   await Promise.all([dispatcher.reload(), driver.reload()])
   await transferRow.getByText('Исполнение · Исполнено', { exact: true }).waitFor()
   await transferRow.getByText(/Получение · Подтверждено/).waitFor()
-  const driverTransfer = driver.locator('.driver-command-entry').filter({ hasText: 'Перейдите на линию 32У' })
+  await driver.getByText('История команд', { exact: true }).click()
+  const driverTransfer = driver.locator('.driver-history article').filter({ hasText: 'переход на 32У' })
   await driverTransfer.getByText('Получение подтверждено').waitFor()
   await driverTransfer.getByText('Исполнение · Исполнено', { exact: true }).waitFor()
-  await driver.locator('.driver-identity').filter({ hasText: 'Линия' }).getByText('32У', { exact: true }).waitFor()
+  await driver.locator('.driver-brief-meta').getByText('32У', { exact: true }).waitFor()
+  await ownMarker.waitFor()
+  await driverMap.getByRole('button', { name: 'Автобус № 3201', exact: true }).waitFor()
+  assert.equal(await driverMap.locator('[data-vehicle-id="bus-02"]').count(), 0)
   assert.match(await line('31У').innerText(), /Машин на линии\s+2\s+Целевой интервал\s+6 мин/)
   assert.match(await line('32У').innerText(), /Машин на линии\s+3\s+Целевой интервал\s+5,3 мин/)
 
@@ -151,7 +187,13 @@ try {
   const unavailableBus = unavailable.vehicles.find(({ vehicle_id }) => vehicle_id === 'bus-01')
   await api(unavailablePath + '/driver-commands', 'POST', { ...body, trip_id: unavailableBus.trip_id }, 409)
   await journal.getByText('В журнале пока нет решений.').waitFor()
+  assert.deepEqual(unavailable.lines.map((item) => item.active_vehicle_count), [3, 2])
+  assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
+  console.log(JSON.stringify({
+    run: path, holdDepartureSeconds: heldBus.hold_departure_seconds,
+    transferAt: applied.occurred_at, fleets: [before.lines, after.lines], unavailableRun: unavailablePath,
+  }))
   console.log('Chromium: удержание, перевод, повторные запросы, недоступный перевод и перезагрузка обеих вкладок проверены.')
 } finally {
   await browser.close()

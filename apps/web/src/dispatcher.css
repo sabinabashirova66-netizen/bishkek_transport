@@ -187,3 +187,100 @@ button.training-pin { cursor: pointer; }
 .transfer-line-metrics {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+
+.dispatcher-columns {
+  grid-template-columns: minmax(0, 1fr) clamp(290px, 27vw, 370px);
+}
+.dispatcher-columns .live-map-wrap { min-height: clamp(445px, 57vh, 620px); }
+.live-dispatcher > .map-card { grid-area: 1 / 1; }
+.live-dispatcher > .selected-line { grid-area: 1 / 1; }
+.live-dispatcher > .selected-line + .map-card { grid-area: 2 / 1; }
+.dispatch-sidebar { grid-area: 1 / 2 / span 2; display: grid; gap: 10px; min-width: 0; }
+.dispatch-sidebar .recommendation-card { min-width: 0; overflow-wrap: anywhere; }
+.dispatch-sidebar .decisions-body { gap: 9px; padding: 10px 13px; }
+.dispatch-sidebar .decision-journal ol { max-height: 13rem; overflow: auto; overscroll-behavior: contain; }
+.dispatch-sidebar .decision-journal li { font-size: .82rem; }
+.dispatch-sidebar .decision-journal h3 { font-size: .88rem; }
+.dispatch-sidebar .decision-journal:only-child { border-top: 0; padding-top: 0; }
+.dispatcher-commands .decision-actions { display: grid; gap: 10px; }
+.dispatcher-commands .decision-actions > div { display: grid; gap: 5px; }
+.dispatcher-commands .decision-actions .button { justify-self: start; }
+.dispatcher-commands p { margin: 0; font-size: .83rem; color: var(--dispatch-muted); }
+.dispatcher-commands label { display: grid; gap: 4px; }
+.dispatcher-commands select {
+  min-width: 0; width: 100%; min-height: 38px; border: 1px solid var(--dispatch-border);
+  border-radius: 7px; padding: 5px 8px; font: inherit; background: #fff; color: inherit;
+}
+.forecast-box summary { cursor: pointer; font-size: .82rem; font-weight: 650; }
+.load-value { display: inline-block; border-radius: 5px; padding: 0 5px; color: #4b555e; background: #ebeff0; }
+.load-value[data-level=stable] { color: #166133; background: #e1f3e5; }
+.load-value[data-level=warning] { color: #754400; background: #fff0d1; }
+.load-value[data-level=critical] { color: #9a2331; background: #fee5e8; }
+.map-fit-controls { position: absolute; z-index: 3; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 65px); }
+.map-fit-controls .button { min-height: 32px; padding: 5px 9px; font-size: .78rem; }
+.map-legend > strong { flex-basis: 100%; color: #364347; }
+.training-legend i { background: #176397; }
+.training-legend span:nth-child(2) i { background: #6a4794; }
+.training-pin.stable, .training-pin.reserve, .bus-marker.stable, .map-legend i { background: #216b3d; }
+.training-pin.critical, .bus-marker.critical, .map-legend i.critical { background: #af2838; }
+.bus-marker.warning, .map-legend i.warning { background: #895207; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 860px) {
+  .dispatcher-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .dispatcher-columns > :is(.selected-line, .map-card, .dispatch-sidebar),
+  .live-dispatcher > .selected-line + .map-card { grid-area: auto; }
+  .dispatcher-columns .live-map-wrap { min-height: 390px; }
+}
+.option-details summary { cursor: pointer; font-weight: 650; }
+.option-details[open] { display: grid; gap: 8px; }
+
+.road-status {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline;
+  padding: 8px 14px; border-top: 1px solid var(--dispatch-border); font-size: .82rem;
+  color: var(--dispatch-muted); background: #f6f8f7;
+}
+.road-status[data-delayed=true] { color: #713e05; background: #fff3de; }
+.road-status small { display: block; font-size: .76rem; }
+.traffic-legend { display: inline-flex; align-items: center; gap: 5px; }
+.traffic-legend i { width: 18px; border-top: 3px dashed #9d5300; }
+
+
+.mode-dispatcher .live-topbar { min-height: 58px; padding-block: 8px; }
+.live-topbar .brand h1 { font-size: clamp(22px, 2.4vw, 36px); }
+.live-connection { color: var(--dispatch-muted); font-size: .82rem; }
+.line-workspace:has(.live-dispatcher) { padding-top: 12px; }
+.live-dispatcher .map-card .card-heading { padding-block: 10px; }
+.dispatcher-commands .decision-actions { border-top: 0; }
+
+@media (max-width: 580px) {
+  .live-topbar .header-status { gap: 6px 12px; }
+  .live-topbar .header-status > div:last-child { display: none; }
+  .live-topbar .live-connection { font-size: 12px; }
+  .mode-dispatcher .tabs { gap: 0 13px; }
+  .mode-dispatcher .tabs button { height: 43px; font-size: 13px; }
+  .line-workspace .line-metrics dt { font-size: 11px; }
+  .line-workspace .line-metrics dd { font-size: 16px; }
+}
+
+
+@media (max-width: 580px) {
+  .mode-dispatcher .live-topbar { gap: 7px; }
+  .mode-dispatcher .live-topbar h1 { font-size: 18px; }
+  .mode-dispatcher .tabs { flex-wrap: nowrap; gap: 0 9px; }
+  .mode-dispatcher .tabs button { flex: 0 0 auto; }
+  .line-workspace:has(.live-dispatcher) .overview-heading { margin-bottom: 8px; }
+  .line-workspace:has(.live-dispatcher) .overview-heading h2,
+  .live-dispatcher .map-card .card-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .line-workspace:has(.live-dispatcher) .line-status-row { min-height: 0; padding-bottom: 6px; }
+  .line-workspace:has(.live-dispatcher) .line-select { min-height: 0; padding-block: 7px 4px; }
+  .live-dispatcher { margin-top: 10px; }
+  .live-dispatcher .road-status { gap: 3px 8px; padding: 6px 9px; overflow-wrap: anywhere; }
+  .live-dispatcher .live-map-wrap { min-height: clamp(390px, 51svh, 480px); }
+}

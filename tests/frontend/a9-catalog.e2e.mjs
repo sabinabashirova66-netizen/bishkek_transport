@@ -1,3 +1,4 @@
+import { signIn } from './workspace-login.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -20,6 +21,7 @@ const browser = await chromium.launch({
 
 try {
   const page = await browser.newPage({ baseURL, acceptDownloads: true })
+  await signIn(page.request)
   await page.goto('/')
   const catalogTab = page.getByRole('button', { name: 'Каталог прогонов', exact: true })
   const catalog = page.getByRole('region', { name: 'Каталог прогонов', exact: true })

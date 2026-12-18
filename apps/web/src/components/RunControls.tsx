@@ -18,6 +18,7 @@ const numberFields = [
   ['capacity', 'Вместимость автобуса, чел.'],
   ['active_vehicles', 'Автобусы на линии'],
   ['reserve_vehicles', 'Резервные автобусы'],
+  ['traffic_jitter_seconds', 'Случайная задержка на перегоне, до с'],
   ['fare_miss_rate', 'Доля пропусков регистрации'],
 ] as const
 type NumberField = typeof numberFields[number][0]
@@ -78,7 +79,11 @@ export function RunControls({ scenarios, run, runId, status, disabled, create, s
   const partial = observationMode === 'fare_partial'
   const showDoorFailure = observationMode === 'door' || partial
   const doorFailure = failure ?? defaults?.door_counter_failure ?? false
-  const visibleNumbers = numberFields.filter(([key]) => key !== 'fare_miss_rate' || partial)
+  const visibleNumbers = numberFields.filter(([key]) => {
+    if (key === 'fare_miss_rate') return partial
+    if (key === 'traffic_jitter_seconds') return defaults?.traffic_jitter_seconds !== undefined
+    return true
+  })
   const numberValue = (key: NumberField) => numbers[key] ??
     String(defaults?.[key] ?? '')
   const selectedSpeed = speed ?? run?.speed ?? 1
@@ -102,6 +107,7 @@ export function RunControls({ scenarios, run, runId, status, disabled, create, s
     if (!seed.trim() || !Number.isSafeInteger(Number(seed))) localErrors.seed = 'Введите целое число.'
     if (defaults) {
       for (const [key] of visibleNumbers) {
+        if (key === 'traffic_jitter_seconds' && numbers[key] === undefined) continue
         const raw = numberValue(key)
         const value = Number(raw)
         if (!raw.trim() || !Number.isFinite(value) || (key !== 'fare_miss_rate' && !Number.isSafeInteger(value))) {

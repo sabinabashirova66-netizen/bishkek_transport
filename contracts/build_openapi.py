@@ -41,7 +41,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     output = render()
     if args.check:
-        if not TARGET.exists() or TARGET.read_text(encoding="utf-8") != output:
+        if not TARGET.exists() or yaml.safe_load(TARGET.read_text(encoding="utf-8")) != yaml.safe_load(output):
             raise SystemExit("contracts/openapi.yaml не совпадает с DTO; обновите: python -m contracts.build_openapi")
         print("OpenAPI contract: OK")
     else:

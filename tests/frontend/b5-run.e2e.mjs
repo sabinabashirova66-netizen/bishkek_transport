@@ -1,3 +1,4 @@
+import { dispatcherPassword, signIn } from './workspace-login.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -16,9 +17,16 @@ const simulationTime = new Intl.DateTimeFormat('ru-RU', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bishkek',
 })
 
+const auth = await fetch(new URL('/api/v1/session', api), {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ username: 'dispatcher', password: dispatcherPassword }),
+})
+assert.ok(auth.ok, `Вход диспетчера: HTTP ${auth.status}`)
+const cookie = auth.headers.get('set-cookie').split(';', 1)[0]
+
 async function apiJson(path) {
   const url = new URL('/api/v1' + path, api)
-  const response = await fetch(url, { signal: AbortSignal.timeout(5000) }).catch((error) => {
+  const response = await fetch(url, { headers: { Cookie: cookie }, signal: AbortSignal.timeout(5000) }).catch((error) => {
     throw new Error('API недоступен: ' + url.origin + url.pathname, { cause: error })
   })
   assert.ok(response.ok, `${path}: HTTP ${response.status}`)
@@ -72,6 +80,7 @@ const proxy = createServer(async (req, res) => {
     const controller = new AbortController()
     res.on('close', () => controller.abort())
     const incoming = {
+      ...(req.headers.cookie ? { Cookie: req.headers.cookie } : {}),
       ...(req.headers['content-type'] ? { 'Content-Type': req.headers['content-type'] } : {}),
       ...(req.headers['idempotency-key'] ? { 'Idempotency-Key': req.headers['idempotency-key'] } : {}),
       ...(req.headers['last-event-id'] ? { 'Last-Event-ID': req.headers['last-event-id'] } : {}),
@@ -80,7 +89,11 @@ const proxy = createServer(async (req, res) => {
       method: req.method, headers: incoming, signal: controller.signal,
       ...(req.method === 'POST' && { body: req, duplex: 'half' }),
     })
-    res.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' })
+    const setCookie = upstream.headers.get('set-cookie')
+    res.writeHead(upstream.status, {
+      'Content-Type': upstream.headers.get('content-type') ?? 'application/json',
+      ...(setCookie ? { 'Set-Cookie': setCookie } : {}),
+    })
     res.flushHeaders()
     const replay = stream && upstream.ok && incoming['Last-Event-ID']
       ? { cursor: Number(incoming['Last-Event-ID']), ids: [] }
@@ -151,7 +164,7 @@ try {
     executablePath: process.env.B5_CHROMIUM || undefined,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   })
-  const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' })
+  const page = await browser.newPage({ baseURL: 'http://127.0.0.1:' + proxy.address().port, viewport: { width: 1440, height: 768 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(15000)
   const frontend = 'http://127.0.0.1:' + proxy.address().port
   page.on('response', (response) => {
@@ -166,7 +179,8 @@ try {
     externalRequests.push(url.href)
     return route.abort()
   })
-  const streetsLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === '/data/map/streets.geojson')
+  const streetsLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === '/data/map/bishkek.geojson')
+  await signIn(page.request)
   await page.goto(frontend)
   const streets = await streetsLoaded
   assert.ok(streets.ok(), 'Локальный файл улиц не загрузился')
@@ -177,8 +191,8 @@ try {
   await map.getByText('ул. Ибраимова', { exact: true }).waitFor()
   const credit = page.getByRole('link', { name: /OpenStreetMap.*ODbL/ })
   await credit.waitFor()
-  for (const width of [390, 1366]) {
-    await checkLayout(page, width, ['.map-card', '.recommendation-card', '.run-controls'])
+  for (const width of [390, 1440]) {
+    await checkLayout(page, width, ['.map-card', '.run-controls'])
     const [mapBox, creditBox] = await Promise.all([map.boundingBox(), credit.boundingBox()])
     assert.ok(mapBox && creditBox && creditBox.y >= mapBox.y + mapBox.height - 1, 'Атрибуция перекрывает карту на ширине ' + width)
   }
@@ -200,6 +214,10 @@ try {
   }
 
   const fixed = await create('FIXED')
+  await page.locator('.recommendation-card').waitFor()
+  for (const width of [390, 1440]) {
+    await checkLayout(page, width, ['.map-card', '.recommendation-card', '.run-controls'])
+  }
   const snapshotPath = `/runs/${fixed.id}/snapshot`
   await page.getByRole('button', { name: 'Сравнение', exact: true }).click()
   assert.ok(await page.getByRole('button', { name: 'Сравнить', exact: true }).isDisabled())
@@ -221,7 +239,7 @@ try {
   await page.getByText(/Опрос API/).waitFor()
   await until('Во время разрыва нет опроса снимка', () => pollRequests.includes('/api/v1' + snapshotPath))
   const advancedWhileCut = await fetch(new URL(`/api/v1/runs/${fixed.id}/advance`, api), {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ simulation_seconds: 60 }),
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ simulation_seconds: 60 }),
   })
   assert.ok(advancedWhileCut.ok, `Шаг во время разрыва: HTTP ${advancedWhileCut.status}`)
   const before = await advancedWhileCut.json()
@@ -244,6 +262,7 @@ try {
   let alighting = false
   let accepted
   let acceptedSequence
+  let acceptedKind
   let snapshot = before
   for (let step = 0; step < 240 && snapshot.status !== 'completed'; step++) {
     const tracked = snapshot.vehicles.find((vehicle) => vehicle.position)
@@ -265,8 +284,10 @@ try {
       const oldBus = previous.vehicles.find((vehicle) => vehicle.vehicle_id === row.vehicle_id && vehicle.trip_id === row.trip_id)
       if (!bus?.position || oldBus?.load.value === bus.load.value || bus.load.value == null || row.load_after.value !== bus.load.value) continue
       if (Date.parse(row.arrival_at) <= Date.parse(previous.simulation_time)) continue
-      const label = `Автобус ${bus.vehicle_id}, ${bus.load.value} из ${bus.capacity} пасс.`
-      await page.getByRole('button', { name: label, exact: true }).waitFor()
+      const ratio = Math.round(bus.load.value / bus.capacity * 100)
+      await until('Загрузка на маркере не обновилась', async () =>
+        (await marker(bus.vehicle_id).getAttribute('aria-label'))?.endsWith(
+          `занято ${ratio}% мест · ${bus.load.value} из ${bus.capacity}`))
       boarding ||= row.boardings.value > 0
       alighting ||= row.alightings.value > 0
     }
@@ -277,12 +298,13 @@ try {
       if (recommendation) {
         const option = page.locator(`[data-recommendation-id=${JSON.stringify(recommendation.id)}]`)
         await option.waitFor()
-        for (const width of [390, 1366]) {
+        for (const width of [390, 1440]) {
           await checkLayout(page, width, ['.recommendation-card', '.decision-option'])
         }
         const expiry = Date.parse(recommendation.expires_at)
         assert.ok(Number.isFinite(expiry), 'A5 вернул неверный expires_at')
         assert.ok(Array.isArray(recommendation.evidence_ids) && recommendation.evidence_ids.every((id) => typeof id === 'string'))
+        await option.getByText('Прогноз и ограничения', { exact: true }).click()
         await option.getByText(`Действует до ${simulationTime.format(expiry)} по времени сценария`, { exact: false }).waitFor()
         const linkedAlert = snapshot.alerts.find(({ id }) => recommendation.evidence_ids.includes(id))
         if (linkedAlert) {
@@ -301,19 +323,20 @@ try {
         assert.equal(accepted.recommendation_id, recommendation.id)
         assert.equal(accepted.choice, 'accept')
         acceptedSequence = snapshot.sequence
+        acceptedKind = recommendation.kind
         const request = receipt.request()
         const key = request.headers()['idempotency-key']
         const body = request.postDataJSON()
         assert.ok(key, 'UI отправляет Idempotency-Key')
         const decisionUrl = new URL(new URL(request.url()).pathname, api)
         const retry = await fetch(decisionUrl, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, Cookie: cookie },
           body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
         })
         if (!retry.ok) assert.fail(`Повтор с исходным ключом: HTTP ${retry.status}: ${await retry.text()}`)
         assert.deepEqual(await retry.json(), accepted)
         const conflict = await fetch(decisionUrl, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID(), Cookie: cookie },
           body: JSON.stringify({ ...body, choice: 'reject' }), signal: AbortSignal.timeout(5000),
         })
         assert.equal(conflict.status, 409, `Повторное решение по той же рекомендации: ${await conflict.text()}`)
@@ -329,7 +352,9 @@ try {
     const update = payload.decision ?? payload
     return sequence > acceptedSequence && (update.decision_id ?? update.id) === accepted.id && update.execution_status === 'applied'
   }), 'В будущих событиях нет применения решения.')
-  await page.locator('.decision-journal').getByText('Принято · Исполнено', { exact: true }).waitFor()
+  const journalEntry = page.locator(`.decision-journal [data-decision-id=${JSON.stringify(accepted.id)}]`)
+  await journalEntry.getByText(acceptedKind === 'HOLD' ? 'Исполнение · Исполнено' : 'Принято · Исполнено',
+    { exact: true }).waitFor()
   await page.getByText('Приём решений по этому прогону закрыт.', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Шаг +60 с', exact: true }).count(), 0)
   assert.equal(await page.locator('.decision-actions button:enabled').count(), 0)
@@ -363,7 +388,7 @@ try {
   assert.deepEqual(JSON.parse(await readFile(await download.path(), 'utf8')), result)
   const table = page.getByRole('table', { name: 'Итоговые показатели сервера' })
   await table.waitFor()
-  for (const width of [1366, 390]) {
+  for (const width of [1440, 390]) {
     await checkLayout(page, width, ['.comparison-workspace'])
     const tableRegion = page.getByRole('region', { name: 'Итоговые показатели сервера' })
     const scrollable = await tableRegion.evaluate((region) => {
@@ -375,7 +400,7 @@ try {
   const formatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
   const busHours = runs.map(({ id }) => formatter.format(result.runs.find(({ run_id }) => run_id === id).bus_hours))
   assert.deepEqual(await table.getByRole('row', { name: /Затраты/ }).getByRole('cell').allTextContents(), busHours)
-  console.log('B5 E2E: A5, карта без внешних запросов, 1366 и 390 px, движение, посадка и высадка, решение, скорость, SSE и сравнение.')
+  console.log('B5 E2E: A5, карта без внешних запросов, 1440 и 390 px, движение, посадка и высадка, решение, скорость, SSE и сравнение.')
 } finally {
   await browser?.close()
   proxy.closeAllConnections()

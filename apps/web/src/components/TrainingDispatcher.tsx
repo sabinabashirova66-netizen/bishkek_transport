@@ -3,6 +3,7 @@ import {
   affectedLine, capacityProblem, reserveBus, sourceLine, trainingForecast as forecast, trainingLines,
   trainingTime, transferBus, transferPoint,
 } from '../data/training-lines'
+import { loadLevel } from '../data/vehicles'
 import { LiveMap, type TrainingMapSelection } from './LiveMap'
 
 export function LineMetrics({ interval, intervalLabel = 'Интервал', load, loadLabel = 'Загрузка', active, reserve }: {
@@ -10,7 +11,7 @@ export function LineMetrics({ interval, intervalLabel = 'Интервал', load
 }) {
   return <dl className="line-metrics">
     <div><dt>{intervalLabel}</dt><dd>{interval}</dd></div>
-    <div><dt>{loadLabel}</dt><dd>{load}</dd></div>
+    <div><dt>{loadLabel}</dt><dd><span className="load-value" data-level={loadLevel(load.endsWith('%') ? Number.parseFloat(load.replace(',', '.')) : null)}>{load}</span></dd></div>
     <div><dt>На линии</dt><dd>{active}</dd></div>
     <div><dt>Доступный резерв</dt><dd>{reserve}</dd></div>
   </dl>
@@ -37,8 +38,8 @@ export function TrainingDispatcher() {
 
   return <section className="line-workspace" aria-labelledby="overview-title">
     <div className="overview-heading">
-      <div><h2 id="overview-title">Обзор линий</h2><p>Снимок симуляции · {trainingTime}</p></div>
-      <a href="#dispatcher-runs">Прогоны API ↓</a>
+      <div><h2 id="overview-title">Обзор линий</h2><p>Демонстрационный снимок · {trainingTime}</p></div>
+      <a href="#dispatcher-runs">Создать прогон ↓</a>
     </div>
     <div className="line-overview">
       {[affectedLine, sourceLine].map((line) => {
@@ -78,12 +79,12 @@ export function TrainingDispatcher() {
             <header><h3 id="reserve-title">Выпустить резерв</h3>
               <span className="line-status stable">{reserveReleased ? 'Выпущен в демо' : 'Доступно в демо'}</span></header>
             <p><strong>{reserveBus}</strong> · выход на линию {affectedLine.id} через остановку «{transferPoint.name}».</p>
-            <div className="forecast-box">
-              <h4>Прогноз · следующие 30 мин</h4>
+            <details className="forecast-box">
+              <summary>Прогноз на 30 минут</summary>
               <p>До участка с дефицитом — {forecast.arrivalMinutes} мин. Интервал {affectedLine.interval} → {forecast.affectedInterval} мин, загрузка {affectedLine.load} → {forecast.affectedLoad}%.</p>
-            </div>
+            </details>
             {reserveReleased
-              ? <p role="status">Резерв назначен на линию. Снимок показывает момент назначения, а прогноз — ожидаемый эффект после прибытия автобуса.</p>
+              ? <p role="status">Резерв назначен. На линии стало {targetAfter} автобуса.</p>
               : <button type="button" className="button primary" onClick={() => setReserveReleased(true)}>Выпустить резерв в демо</button>}
           </article>
           <article className="training-option" aria-labelledby="transfer-title" ref={transfer} tabIndex={-1}>
@@ -94,20 +95,20 @@ export function TrainingDispatcher() {
               <div><dt>Перевод</dt><dd>{sourceLine.id} {sourceLine.name} → {affectedLine.id} {affectedLine.name}</dd></div>
               <div><dt>Точка перехода</dt><dd>{transferPoint.name}</dd></div>
             </dl>
-            <div className="forecast-box">
-              <h4>Прогноз при переводе · следующие 30 мин</h4>
+            <details className="forecast-box">
+              <summary>Прогноз при переводе · 30 минут</summary>
               <p><strong>{sourceLine.id}</strong> · интервал {sourceLine.interval} → {forecast.sourceInterval} мин, загрузка {sourceLine.load} → {forecast.sourceLoad}%, машин {sourceLine.active} → {sourceAfter}.</p>
               {reserveReleased
                 ? <p><strong>{affectedLine.id}</strong> · ещё +1 машина ({targetAfter} → {targetAfter + 1}). Для совместного выпуска и перевода прогноза интервала и загрузки нет.</p>
                 : <p><strong>{affectedLine.id}</strong> · интервал {affectedLine.interval} → {forecast.affectedInterval} мин, загрузка {affectedLine.load} → {forecast.affectedLoad}%, машин {affectedLine.active} → {targetAfter}.</p>}
-            </div>
-            {transferBlocked && <p className="transfer-block" id="transfer-block">На линии {sourceLine.id} останется {sourceAfter} машины при минимуме {sourceLine.minimum}. Линии будет не хватать автобуса.</p>}
+            </details>
+            {transferBlocked && <p className="transfer-block" id="transfer-block">На линии {sourceLine.id} останется {sourceAfter} машины при минимуме {sourceLine.minimum}.</p>}
             <button type="button" className="button secondary" disabled aria-describedby="transfer-block">Перевести автобус</button>
           </article>
         </div> : <p className="training-actions-body">Линия работает стабильно. Вмешательство не требуется.</p>}
       </aside>
       <section className="map-card" aria-labelledby="map-title">
-        <div className="card-heading"><h2 id="map-title">Карта линий</h2><span>Схема учебного сценария</span></div>
+        <div className="card-heading"><h2 id="map-title">Карта линий</h2><span>На маркере автобуса · % занятых мест</span></div>
         <LiveMap demo={false} onTrainingSelection={selectMap} trainingLine={selected.lineId}
           trainingProblem={needsHelp} reserveReleased={reserveReleased} />
       </section>

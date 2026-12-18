@@ -158,6 +158,8 @@ class VehicleState(BaseModel):
     capacity: int = Field(gt=0)
     next_stop_id: str | None = None
     stopped_at_id: str | None = None
+    departure_seconds: int | None = Field(default=None, gt=0)
+    hold_departure_seconds: int | None = Field(default=None, gt=0)
     route_id: str | None = None
 
 
@@ -239,6 +241,13 @@ class LineState(BaseModel):
     measured_headway_seconds: int | None
 
 
+class RoadDelay(BaseModel):
+    from_stop_id: str
+    to_stop_id: str
+    base_seconds: int = Field(gt=0)
+    extra_seconds: int = Field(gt=0)
+
+
 class Snapshot(BaseModel):
     run_id: str
     sequence: int = Field(ge=0)
@@ -249,6 +258,10 @@ class Snapshot(BaseModel):
     estimates: list[DemandEstimate]
     alerts: list[Alert]
     data_quality: Confidence
+    road_delays: list[RoadDelay] = Field(default_factory=list, description=(
+        "Positive modeled road delays for departures at the snapshot time. "
+        "Travel time is base_seconds + extra_seconds. These are scenario values, not live traffic readings."
+    ))
     route_id: str | None = None
     target_headway_seconds: float | None = None
     active_vehicle_count: int | None = Field(default=None, ge=0)

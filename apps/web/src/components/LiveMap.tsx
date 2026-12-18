@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import maplibregl, { type MapGeoJSONFeature } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import type { Snapshot } from '../api/types'
+import type { DriverView, Snapshot } from '../api/types'
 import { numeric } from '../data/analysis'
-import { affectedLine, capacityProblem, reserveBus, sourceLine, trainingBranch, transferBus, transferPoint, type TrainingLineId } from '../data/training-lines'
+import { affectedLine, capacityProblem, reserveBus, sourceLine, transferBus, transferPoint, type TrainingLineId } from '../data/training-lines'
+import { loadLevel, loadPercent, vehicleName } from '../data/vehicles'
 import { qualityLabels, sourceLabel } from '../data/observations'
 
 type Coordinate = [number, number]
 type FeatureCollection = { type: 'FeatureCollection'; features: Array<{ type: 'Feature'; id?: string; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } }> }
 export type MapSelection = { kind: 'stop' | 'segment' | 'street'; title: string; subtitle: string; details: string[] }
   | { kind: 'vehicle'; id: string }
+  | { kind: 'traffic'; fromStopId: string; toStopId: string }
 
 export type TrainingMapSelection = { lineId: TrainingLineId; kind: 'line' | 'problem' | 'transfer' | 'bus'; name?: string }
 
@@ -58,6 +60,8 @@ function segmentsFrom(route: FeatureCollection, stops: FeatureCollection, demo: 
           id: `segment-${index + 1}`,
           from: stop.properties.name,
           to: next.properties.name,
+          from_stop_id: stop.properties.id,
+          to_stop_id: next.properties.id,
           load_ratio: loadRatio ?? null,
           status: loadRatio === undefined ? 'Нет данных о загрузке' : loadRatio >= 0.9 ? 'Перегрузка' : loadRatio >= 0.8 ? 'Высокая загрузка' : 'Нормальная загрузка',
         },
@@ -67,17 +71,13 @@ function segmentsFrom(route: FeatureCollection, stops: FeatureCollection, demo: 
   }
 }
 
-function selectionFrom(feature: MapGeoJSONFeature): Exclude<MapSelection, { kind: 'vehicle' }> {
+function selectionFrom(feature: MapGeoJSONFeature): Extract<MapSelection, { title: string }> {
   const properties = feature.properties as Record<string, unknown>
   if (feature.layer.id === 'stops') return {
     kind: 'stop',
     title: String(properties.name),
-    subtitle: `Остановка ${properties.sequence} · учебный коридор`,
-    details: [
-      `ID: ${properties.id}`,
-      String(properties.coordinate_source),
-      'Принадлежность точки маршруту № 31 не подтверждена официальной схемой.',
-    ],
+    subtitle: 'Остановка учебного маршрута',
+    details: [],
   }
   if (feature.layer.id === 'route-segments') return {
     kind: 'segment',
@@ -88,8 +88,8 @@ function selectionFrom(feature: MapGeoJSONFeature): Exclude<MapSelection, { kind
   return {
     kind: 'street',
     title: String(properties.name || 'Улица без подписи'),
-    subtitle: `Линия OpenStreetMap № ${properties.osm_id}`,
-    details: [`Класс дороги: ${properties.highway}`, 'Геометрия: OpenStreetMap, ODbL 1.0.'],
+    subtitle: 'Улица · OpenStreetMap',
+    details: [],
   }
 }
 
@@ -104,19 +104,29 @@ function popupContent(feature: MapGeoJSONFeature) {
   return content
 }
 
-export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trainingLine, trainingProblem, reserveReleased }: {
+export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trainingLine, trainingProblem, reserveReleased, driverView, driverHoldStopId }: {
   demo: boolean; snapshot?: Snapshot; onSelection?: (selection: MapSelection) => void
   onTrainingSelection?: (selection: TrainingMapSelection) => void
   trainingLine?: TrainingLineId; trainingProblem?: boolean; reserveReleased?: boolean
+  driverView?: DriverView; driverHoldStopId?: string
 }) {
   const training = Boolean(onTrainingSelection)
+  const driverVehicleId = driverView?.vehicle_id
+  const driver = Boolean(driverVehicleId)
+  const driverLine = driverView?.route_id === 'route-31u-training' ? sourceLine.id
+    : driverView?.route_id === 'route-32u-training' ? affectedLine.id : undefined
+  const twoLines = training || Boolean(snapshot?.lines?.length || driverLine)
   const mapRef = useRef<maplibregl.Map>()
   const liveMarkers = useRef(new Map<string, maplibregl.Marker>())
   const containerRef = useRef<HTMLDivElement>(null)
+  const fitRoute = useRef<() => void>()
+  const stopCoordinates = useRef(new Map<string, Coordinate>())
+  const segmentGeometries = useRef(new Map<string, FeatureCollection['features'][number]>())
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
 
   useEffect(() => {
     if (!containerRef.current) return
+    setState('loading')
     let disposed = false
     let map: maplibregl.Map | undefined
     let animationFrame = 0
@@ -124,30 +134,52 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
     const labels: maplibregl.Marker[] = []
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12 })
 
-    Promise.all(['streets.geojson', 'route.geojson', 'stops.geojson'].map(async (filename) => {
+    const localLayer = async (filename: string): Promise<FeatureCollection> => {
       const response = await fetch(`${DATA_ROOT}/${filename}`)
       if (!response.ok) throw new Error(`Не удалось загрузить ${filename}`)
-      return response.json() as Promise<FeatureCollection>
-    })).then(([streets, route, stops]) => {
+      return response.json()
+    }
+    const mapBase = localLayer('bishkek.geojson').catch(() => localLayer('streets.geojson'))
+    Promise.all([mapBase, localLayer('route.geojson'), localLayer('stops.geojson')]).then(([streets, route, stops]) => {
       if (disposed || !containerRef.current) return
       const routeSegments = segmentsFrom(route, stops, demo)
+      segmentGeometries.current = new Map(routeSegments.features.map((feature) => [
+        `${feature.properties.from_stop_id}:${feature.properties.to_stop_id}`, feature,
+      ]))
+      stopCoordinates.current = new Map(stops.features.map(({ properties, geometry }) => [
+        String(properties.id), geometry.coordinates as Coordinate,
+      ]))
       const routeCoordinates = route.features[0].geometry.coordinates as Coordinate[]
       const path = createPathIndex(routeCoordinates)
+      const junction = stops.features.find((stop) => stop.properties.id === 'stop-vitebskaya')
+      const junctionVertex = Number(junction?.properties.route_vertex)
+      const nextVertex = Number(stops.features.find((stop) => stop.properties.id === 'stop-fere')?.properties.route_vertex ?? junctionVertex + 4)
       const trainingRoutes: FeatureCollection = {
         type: 'FeatureCollection',
         features: [
           { type: 'Feature', properties: { line: sourceLine.id }, geometry: {
-            type: 'LineString', coordinates: routeCoordinates.slice(0, Number(stops.features[9].properties.route_vertex) + 1),
+            type: 'LineString', coordinates: routeCoordinates.slice(0, junctionVertex + 1),
           } },
-          { type: 'Feature', properties: { line: affectedLine.id }, geometry: { type: 'LineString', coordinates: trainingBranch } },
+          { type: 'Feature', properties: { line: affectedLine.id }, geometry: { type: 'LineString', coordinates: routeCoordinates.slice(junctionVertex) } },
         ],
       }
+      const driverRoute = driverLine && trainingRoutes.features.find((feature) => feature.properties.line === driverLine)
+      if (driverRoute) trainingRoutes.features = [driverRoute]
+      const visibleStops = driverRoute ? {
+        ...stops,
+        features: stops.features.filter((feature) => {
+          const vertex = Number(feature.properties.route_vertex)
+          return driverLine === sourceLine.id ? vertex <= junctionVertex : vertex >= junctionVertex
+        }),
+      } : stops
       map = new maplibregl.Map({
         container: containerRef.current,
         center: [74.614, 42.916],
         zoom: 11.4,
         minZoom: 10.6,
         maxZoom: 17,
+        dragRotate: false,
+        touchPitch: false,
         attributionControl: false,
         locale: {
           'Map.Title': 'Карта',
@@ -159,50 +191,72 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
           sources: {
             streets: { type: 'geojson', data: streets as never },
             segments: { type: 'geojson', data: routeSegments as never },
-            stops: { type: 'geojson', data: stops as never },
+            traffic: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+            stops: { type: 'geojson', data: visibleStops as never },
             trainingLines: { type: 'geojson', data: trainingRoutes as never },
             trainingProblem: { type: 'geojson', data: {
-              type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: trainingBranch.slice(-2) },
+              type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: routeCoordinates.slice(junctionVertex, nextVertex + 1) },
             } },
           },
           layers: [
-            { id: 'background', type: 'background', paint: { 'background-color': '#e9efec' } },
-            { id: 'street-casing', type: 'line', source: 'streets', paint: { 'line-color': '#d2dbd7', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 15, 8] } },
-            { id: 'streets', type: 'line', source: 'streets', paint: { 'line-color': ['match', ['get', 'highway'], ['primary', 'trunk'], '#ffffff', ['secondary', 'tertiary'], '#f8faf8', '#f5f7f5'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'highway'], ['primary', 'trunk'], 1.8, 1], 15, ['match', ['get', 'highway'], ['primary', 'trunk'], 6.5, 3.5]] } },
-            ...(training ? [
+            { id: 'background', type: 'background', paint: { 'background-color': '#edf0eb' } },
+            { id: 'parks', type: 'fill', source: 'streets', filter: ['==', ['get', 'kind'], 'park'],
+              paint: { 'fill-color': '#cedebd' } },
+            { id: 'water', type: 'fill', source: 'streets', filter: ['==', ['get', 'kind'], 'water'],
+              paint: { 'fill-color': '#b4d4e4' } },
+            { id: 'waterways', type: 'line', source: 'streets', filter: ['==', ['get', 'kind'], 'waterway'],
+              paint: { 'line-color': '#91bed7', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 15, 3] } },
+            { id: 'railways', type: 'line', source: 'streets', filter: ['==', ['get', 'kind'], 'rail'],
+              paint: { 'line-color': '#a29ca2', 'line-width': 1.5, 'line-dasharray': [4, 3] } },
+            { id: 'street-casing', type: 'line', source: 'streets', filter: ['!=', ['get', 'highway'], null], layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { 'line-color': '#c7cec8', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.15, 15, 6] } },
+            { id: 'streets', type: 'line', source: 'streets', filter: ['!=', ['get', 'highway'], null], layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, .85, 15, 5] } },
+            { id: 'major-streets', type: 'line', source: 'streets',
+              filter: ['match', ['coalesce', ['get', 'highway'], ''], ['trunk', 'primary', 'secondary', 'tertiary'], true, false],
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { 'line-color': '#ccba97', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 15, 9] } },
+            { id: 'major-street-fill', type: 'line', source: 'streets',
+              filter: ['match', ['coalesce', ['get', 'highway'], ''], ['trunk', 'primary', 'secondary', 'tertiary'], true, false],
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { 'line-color': '#fff4dc', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.25, 15, 7] } },
+            ...(twoLines ? [
               { id: 'training-outline', type: 'line', source: 'trainingLines', paint: { 'line-color': '#fff', 'line-width': 9 } },
               { id: 'training-lines', type: 'line', source: 'trainingLines', paint: {
-                'line-color': ['match', ['get', 'line'], sourceLine.id, '#287466', '#bd5437'],
+                'line-color': ['match', ['get', 'line'], sourceLine.id, '#176397', '#6a4794'],
                 'line-width': 5,
               } },
               { id: 'training-problem', type: 'line', source: 'trainingProblem', paint: {
-                'line-color': '#9b351e', 'line-width': 8, 'line-dasharray': [1, 1],
+                'line-color': '#b32339', 'line-width': 7, 'line-dasharray': [1, 1], 'line-opacity': training ? 1 : 0,
               } },
             ] satisfies maplibregl.LayerSpecification[] : [
               { id: 'route-shadow', type: 'line', source: 'segments', paint: { 'line-color': '#ffffff', 'line-width': 8, 'line-opacity': 0.82 } },
               { id: 'route-segments', type: 'line', source: 'segments', paint: { 'line-color': ['case', ['>=', ['coalesce', ['get', 'load_ratio'], 0], 0.9], '#c84f45', ['>=', ['coalesce', ['get', 'load_ratio'], 0], 0.8], '#d78a45', '#3f817b'], 'line-width': 5 } },
+            ] satisfies maplibregl.LayerSpecification[]),
+              { id: 'traffic-delays', type: 'line', source: 'traffic', paint: {
+                'line-color': '#9d5300', 'line-width': 5, 'line-offset': 6, 'line-dasharray': [1, 1],
+              } },
               { id: 'stops-halo', type: 'circle', source: 'stops', paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } },
               { id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': 4.5, 'circle-color': '#2f716c', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } },
-            ] satisfies maplibregl.LayerSpecification[]),
           ],
         },
       })
       mapRef.current = map
       map.once('load', () => !disposed && setState('ready'))
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
-      map.fitBounds(training ? [[74.603, 42.895], [74.643, 42.963]] : [[74.607, 42.871], [74.627, 42.961]], {
-        padding: training ? 29 : 42, duration: 0,
+      map.addControl(new maplibregl.ScaleControl({ maxWidth: 100 }), 'bottom-left')
+      const visibleRoute = driverRoute ? driverRoute.geometry.coordinates as Coordinate[] : routeCoordinates
+      const bounds = visibleRoute.reduce((value, point) => value.extend(point), new maplibregl.LngLatBounds())
+      fitRoute.current = () => map?.fitBounds(bounds, {
+        padding: driver ? { top: 68, left: 35, right: 35, bottom: 35 } : 42, duration: 0,
       })
+      fitRoute.current()
 
       const labelSpecs: Array<[string, Coordinate]> = [
         ['Ак-Жар', [74.6245, 42.9585]], ['ул. Элебесова', [74.6146, 42.941]], ['ул. Абдрахманова', [74.6095, 42.909]],
         ['пр. Жибек Жолу', [74.6145, 42.8864]], ['ул. Ибраимова', [74.6188, 42.8805]], ['пр. Чуй', [74.6144, 42.8747]],
       ]
-      const trainingLabels: Array<[string, Coordinate]> = [
-        ['Ак-Жар', [74.620, 42.961]], ['Дордой', [74.638, 42.952]], ['БЧК', [74.6116, 42.897]],
-        ['Фере', [74.620, 42.904]], ['ул. Элебесова', [74.603, 42.941]],
-      ]
-      for (const [text, coordinate] of training ? trainingLabels : labelSpecs) {
+      for (const [text, coordinate] of labelSpecs) {
         const element = document.createElement('span')
         element.className = 'street-label'
         element.textContent = text
@@ -224,15 +278,18 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
           })
           markers.push(new maplibregl.Marker({ element, offset }).setLngLat(position).addTo(trainingMap))
         }
-        pin([74.6169, 42.9436], `Автобус ${transferBus}, линия ${sourceLine.id}`, sourceLine.id, 'stable',
+        pin(pointAlong(path, 0.26), `${transferBus}, загрузка ${sourceLine.load}%, линия ${sourceLine.id}`, `${sourceLine.load}%`, 'stable',
           { lineId: sourceLine.id, kind: 'bus', name: transferBus })
-        pin(transferPoint.position, `Автобус ${capacityProblem.bus}, дефицит вместимости`, affectedLine.id, 'critical',
+        pin(transferPoint.position, `Автобус ${capacityProblem.bus}, дефицит вместимости`, `${affectedLine.load}%`, 'critical',
           { lineId: affectedLine.id, kind: 'problem' }, [34, -9])
         pin(transferPoint.position, `Точка перехода · ${transferPoint.name}`, '↔', 'transfer',
           { lineId: affectedLine.id, kind: 'transfer' })
 
         map.on('click', (event) => {
           const feature = map?.queryRenderedFeatures(event.point, { layers: ['training-problem', 'training-lines'] })[0]
+          const place = map?.queryRenderedFeatures(event.point, { layers: ['stops', 'streets'] })[0]
+          if (place) popup.setLngLat(event.lngLat).setDOMContent(popupContent(place)).addTo(trainingMap)
+          else popup.remove()
           if (feature?.layer.id === 'training-problem') onTrainingSelection({ lineId: affectedLine.id, kind: 'problem' })
           else if (feature) onTrainingSelection({ lineId: feature.properties.line as TrainingLineId, kind: 'line' })
         })
@@ -258,17 +315,19 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
       }
       if (busSpecs.length) animate(startedAt)
 
-      const interactiveLayers = ['stops', 'route-segments', 'streets']
+      const interactiveLayers = twoLines ? ['stops', 'traffic-delays', 'streets'] : ['stops', 'traffic-delays', 'route-segments', 'streets']
+      const interactiveFeature = (point: maplibregl.Point) => map?.queryRenderedFeatures(point, { layers: interactiveLayers })[0]
       map.on('mousemove', (event) => {
-        const feature = map?.queryRenderedFeatures(event.point, { layers: interactiveLayers })[0]
+        const feature = interactiveFeature(event.point)
         if (!map) return
         map.getCanvas().style.cursor = feature ? 'pointer' : ''
-        if (feature) popup.setLngLat(event.lngLat).setDOMContent(popupContent(feature)).addTo(map)
-        else popup.remove()
+
       })
       map.on('click', (event) => {
-        const feature = map?.queryRenderedFeatures(event.point, { layers: interactiveLayers })[0]
-        if (feature) onSelection?.(selectionFrom(feature))
+        const feature = interactiveFeature(event.point)
+        if (feature?.layer.id === 'traffic-delays') {
+          onSelection?.({ kind: 'traffic', fromStopId: feature.properties.from_stop_id, toStopId: feature.properties.to_stop_id })
+        } else if (feature) onSelection?.(selectionFrom(feature))
       })
     }).catch(() => !disposed && setState('error'))
 
@@ -280,10 +339,23 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
       labels.forEach((label) => label.remove())
       liveMarkers.current.forEach((marker) => marker.remove())
       liveMarkers.current.clear()
+      fitRoute.current = undefined
       mapRef.current = undefined
       map?.remove()
     }
-  }, [onSelection, demo, training, onTrainingSelection])
+  }, [onSelection, demo, driver, driverLine, training, twoLines, onTrainingSelection])
+
+  const roadDelays = snapshot?.road_delays
+  useEffect(() => {
+    if (state !== 'ready') return
+    const overlay = mapRef.current?.getSource<maplibregl.GeoJSONSource>('traffic')
+    if (!overlay) return
+    const features = (roadDelays ?? []).flatMap(({ from_stop_id, to_stop_id }) => {
+      const segment = segmentGeometries.current.get(`${from_stop_id}:${to_stop_id}`)
+      return segment ? [segment] : []
+    })
+    overlay.setData({ type: 'FeatureCollection', features } as never)
+  }, [roadDelays, state])
 
   useEffect(() => {
     const map = mapRef.current
@@ -294,9 +366,9 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
     if (!reserveReleased) return
     const element = document.createElement('span')
     element.className = 'training-pin reserve'
-    element.textContent = reserveBus
-    element.title = 'Резерв на линии'
-    const marker = new maplibregl.Marker({ element }).setLngLat(trainingBranch[1]).addTo(map)
+    element.textContent = 'Резерв'
+    element.title = reserveBus
+    const marker = new maplibregl.Marker({ element }).setLngLat(transferPoint.position).setOffset([33, 23]).addTo(map)
     return () => { marker.remove() }
   }, [training, state, trainingLine, trainingProblem, reserveReleased])
 
@@ -305,8 +377,10 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
     if (!map || state !== 'ready') return
     const markers = liveMarkers.current
     const visible = new Set<string>()
-    for (const vehicle of snapshot?.vehicles ?? []) {
-      const { position, vehicle_id: id, capacity } = vehicle
+    const vehicles = driverView ? [...(driverView.vehicle ? [driverView.vehicle] : []), ...driverView.peers]
+      : snapshot?.vehicles ?? []
+    for (const vehicle of vehicles) {
+      const { position, vehicle_id: id } = vehicle
       if (!position || !Number.isFinite(position.longitude) || !Number.isFinite(position.latitude)) continue
       visible.add(id)
       let marker = markers.get(id)
@@ -320,16 +394,26 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
         })
         marker = new maplibregl.Marker({ element, anchor: 'center' }).setLngLat([position.longitude, position.latitude]).addTo(map)
         markers.set(id, marker)
+        if (id === driverVehicleId) element.style.zIndex = '2'
       }
-      const load = numeric(vehicle.load)
-      const ratio = load === null || capacity <= 0 ? null : Math.round(load / capacity * 100)
       const element = marker.getElement()
-      const loadClass = ratio === null ? 'unknown' : ratio >= 90 ? 'critical' : ratio >= 80 ? 'warning' : ''
-      element.className = `bus-marker ${loadClass}`
-      element.textContent = ratio === null ? '—' : `${ratio}%`
-      const description = `Автобус ${id}, ${ratio === null ? 'Нет данных' : `${load} из ${capacity} пасс.`}`
-      element.setAttribute('aria-label', description)
-      element.title = `${description} · ${sourceLabel(vehicle.load.source)} · Качество: ${qualityLabels[vehicle.load.confidence]}`
+      const own = id === driverVehicleId
+      if (driver) {
+        element.className = `bus-marker driver-bus-marker${own ? ' own-bus' : ''}`
+        const name = own ? `Ваш автобус · ${vehicleName(id)}` : vehicleName(id)
+        element.textContent = own ? 'ВЫ' : vehicleName(id).replace(/^Автобус /, '')
+        element.setAttribute('aria-label', name)
+        element.title = name
+      } else if ('load' in vehicle) {
+        const { capacity } = vehicle
+        const load = numeric(vehicle.load)
+        const ratio = loadPercent(load, capacity)
+        element.className = `bus-marker ${loadLevel(ratio)}`
+        element.textContent = ratio === null ? '—' : `${ratio}%`
+        const description = `${vehicleName(id)} · ${ratio === null ? 'Нет данных о заполненности салона' : `занято ${ratio}% мест · ${load} из ${capacity}`}`
+        element.setAttribute('aria-label', description)
+        element.title = `${description} · ${sourceLabel(vehicle.load.source)} · Качество: ${qualityLabels[vehicle.load.confidence]}`
+      }
       marker.setLngLat([position.longitude, position.latitude])
     }
     for (const [id, marker] of markers) {
@@ -337,21 +421,44 @@ export function LiveMap({ onSelection, demo, snapshot, onTrainingSelection, trai
       marker.remove()
       markers.delete(id)
     }
-  }, [onSelection, snapshot, state])
+  }, [driver, driverVehicleId, driverView, onSelection, snapshot, state])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const stop = driverHoldStopId && stopCoordinates.current.get(driverHoldStopId)
+    if (!map || !stop || state !== 'ready') return
+    const element = document.createElement('span')
+    element.className = 'driver-hold-marker'
+    element.textContent = 'Ожидание'
+    const marker = new maplibregl.Marker({ element, anchor: 'bottom-left', offset: [3, -4] }).setLngLat(stop).addTo(map)
+    return () => { marker.remove() }
+  }, [driverHoldStopId, state])
+
+  const ownPosition = driverView?.vehicle?.position
 
   return <>
     <div className="live-map-wrap">
-      <div ref={containerRef} className="live-map" aria-label={training ? 'Интерактивная карта двух учебных линий' : 'Интерактивная карта учебного коридора Ак-Жар — улица Ибраимова'} />
+      <div ref={containerRef} className="live-map" aria-label={driver ? 'Карта автобусов вашей линии' : training ? 'Интерактивная карта двух учебных линий' : 'Интерактивная карта учебного коридора Ак-Жар — улица Ибраимова'} />
+      {state === 'ready' && <div className="map-fit-controls">
+        {driver && ownPosition && <button type="button" className="button secondary" onClick={() => {
+          mapRef.current?.easeTo({ center: [ownPosition.longitude, ownPosition.latitude], zoom: 14 })
+        }}>Мой автобус</button>}
+        <button type="button" className="button secondary" onClick={() => fitRoute.current?.()}>Весь маршрут</button>
+      </div>}
       {state === 'loading' && <div className="map-loading" role="status"><span className="spinner" /><strong>Загружаем локальную карту</strong><small>Улицы, остановки и линия маршрута</small></div>}
       {state === 'error' && <div className="map-loading map-load-error" role="alert"><strong>Карта не загрузилась</strong><small>Проверьте доступность файлов карты на локальном сервере.</small></div>}
     </div>
     <div className="map-footer">
-      {training ? <div className="training-legend" aria-label="Легенда карты">
-        <span><i />31У</span><span><i />32У</span><span><b>↔</b> Точка перехода</span>
-      </div> : <span>Учебный коридор Ак-Жар — ул. Ибраимова</span>}
+      {!driver && (twoLines ? <div className="training-legend" aria-label="Легенда карты">
+        <span><i />31У</span><span><i />32У</span>{training && <span><b>↔</b> Точка перехода</span>}
+      </div> : <span>Учебный коридор Ак-Жар — ул. Ибраимова</span>)}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© Участники OpenStreetMap · ODbL</a>
-      {!training && (snapshot || import.meta.env.DEV && demo) && <div className="map-legend" aria-label="Легенда загрузки">
-        <span>Загрузка автобуса</span><span><i />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />от 90%</span><span>— Нет данных</span>
+      {Boolean(roadDelays?.length) && <span className="traffic-legend"><i /> Дорожная задержка · симуляция</span>}
+      {driver && <div className="map-legend driver-map-legend">
+        <span><b>ВЫ</b> Ваш автобус</span><span><b>№</b> Автобус вашей линии</span>
+      </div>}
+      {!driver && (training || snapshot || import.meta.env.DEV && demo) && <div className="map-legend" aria-label="Заполненность салона">
+        <strong>Процент на автобусе — доля занятых мест</strong><span><i />до 79%</span><span><i className="warning" />80–89%</span><span><i className="critical" />от 90%</span><span>— Нет данных</span>
       </div>}
     </div>
   </>
