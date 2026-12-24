@@ -1580,6 +1580,11 @@ components:
           - type: string
           - type: 'null'
           title: Transfer Reason
+        return_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Return Reason
       type: object
       required:
       - vehicle_id
@@ -1826,6 +1831,7 @@ components:
           enum:
           - HOLD
           - TRANSFER
+          - RETURN_TRANSFER
           title: Kind
         vehicle_id:
           type: string
@@ -1888,6 +1894,7 @@ components:
           enum:
           - HOLD
           - TRANSFER
+          - RETURN_TRANSFER
           title: Kind
         vehicle_id:
           type: string
@@ -2095,6 +2102,14 @@ components:
           anyOf:
           - $ref: '#/components/schemas/DataValue'
           - type: 'null'
+        source_headway_minutes:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
+        destination_headway_minutes:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
       type: object
       title: Forecast
     Health:
@@ -2134,6 +2149,21 @@ components:
           - type: integer
           - type: 'null'
           title: Measured Headway Seconds
+        max_load_ratio:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Max Load Ratio
+        priority_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Priority Score
+        donor_protected_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Donor Protected Reason
       type: object
       required:
       - route_id
@@ -3375,6 +3405,12 @@ components:
           - type: string
           - type: 'null'
           title: Stopped At Id
+        departure_seconds:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Departure Seconds
         hold_departure_seconds:
           anyOf:
           - type: integer
@@ -3386,12 +3422,11 @@ components:
           - type: string
           - type: 'null'
           title: Route Id
-        departure_seconds:
+        origin_route_id:
           anyOf:
-          - type: integer
-            exclusiveMinimum: 0.0
+          - type: string
           - type: 'null'
-          title: Departure Seconds
+          title: Origin Route Id
       type: object
       required:
       - vehicle_id
