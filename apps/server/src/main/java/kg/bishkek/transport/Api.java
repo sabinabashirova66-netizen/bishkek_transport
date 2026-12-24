@@ -147,7 +147,7 @@ class Api {
     @PostMapping("/runs/{run}/driver-commands")
     @ResponseStatus(HttpStatus.CREATED)
     Map<String, Object> command(@PathVariable String run, @RequestBody Map<String, Object> body) {
-        return runs.send(run, obj("kind", choice(body, "kind", List.of("HOLD", "TRANSFER")),
+        return runs.send(run, obj("kind", choice(body, "kind", List.of("HOLD", "TRANSFER", "RETURN_TRANSFER")),
                 "vehicle_id", string(body, "vehicle_id", 1, 80), "trip_id", string(body, "trip_id", 1, 100),
                 "stop_id", string(body, "stop_id", 1, 80)));
     }

@@ -5,13 +5,16 @@ import type { Alert, DataValue, Decision, DecisionCreate, Network, Recommendatio
 import { numeric } from '../data/analysis'
 import {
   actionLabels, choiceLabels, createDecisionSubmitter, decisionFailure, decisionHistory, decisionTime,
-  executionLabels, linkedEvidence, problemLabels, readDecisionJournal, recommendationStatus, type DecisionsApi,
+  driverCommandLabels, executionLabels, linkedEvidence, problemLabels, readDecisionJournal, recommendationStatus, type DecisionsApi,
 } from '../data/decisions'
 
 const statusLabels = { available: 'Доступно', unavailable: 'Недоступно', expired: 'Срок истёк', decided: 'Решение зафиксировано' }
 const severityLabels = { info: 'Информация', warning: 'Внимание', critical: 'Критично' }
 const confidenceLabels = { high: 'высокая', medium: 'средняя', low: 'низкая', insufficient_data: 'недостаточно данных' }
-const sources: Record<string, string> = { door_counters: 'Счётчики дверей', derived_from_counters: 'Расчёт по счётчикам дверей' }
+const sources: Record<string, string> = {
+  door_counters: 'Счётчики дверей', derived_from_counters: 'Расчёт по счётчикам дверей',
+  multiline_headway: 'Расчёт по времени оборота и выпуску автобусов',
+}
 const units: Record<string, string> = { minutes: 'мин', passengers: 'пасс.', ratio: 'доля', '%': '%', percent: '%' }
 const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 
@@ -65,6 +68,8 @@ type OptionProps = { item: Recommendation; status: Recommendation['status']; dis
 function Option({ item, status, disabled, confirm }: OptionProps) {
   const forecast = item.forecast
   const hold = item.kind === 'HOLD'
+  const transfer = item.kind === 'TRANSFER'
+  const headway = forecast?.destination_headway_minutes ?? forecast?.headway_minutes
   return <article className="decision-option" aria-label={actionLabels[item.kind]} data-recommendation-id={item.id}>
     <header><h5>{actionLabels[item.kind]}</h5><span className="decision-status" data-status={status}>{statusLabels[status]}</span></header>
     <p>{item.reason}</p>
@@ -73,9 +78,10 @@ function Option({ item, status, disabled, confirm }: OptionProps) {
     <details className="option-details"><summary>Прогноз и ограничения</summary>
     {hold && <p>Удержание на остановке помогает выровнять интервалы и увеличивает время в пути для пассажиров в салоне. Число мест остаётся прежним.</p>}
     <h6>Прогноз</h6>
-    {(hold || forecast?.headway_minutes || forecast?.in_vehicle_delay_minutes || forecast?.load_ratio || forecast?.capacity_risk)
+    {(hold || headway || forecast?.source_headway_minutes || forecast?.in_vehicle_delay_minutes || forecast?.load_ratio || forecast?.capacity_risk)
       ? <dl>
-        {(hold || forecast?.headway_minutes) && <Metric label={hold ? 'Интервал после удержания' : 'Интервал'} value={forecast?.headway_minutes} />}
+        {forecast?.source_headway_minutes && <Metric label="Интервал исходной линии" value={forecast.source_headway_minutes} />}
+        {(hold || headway) && <Metric label={hold ? 'Интервал после удержания' : transfer ? 'Интервал принимающей линии' : 'Интервал'} value={headway} />}
         {(hold || forecast?.in_vehicle_delay_minutes) && <Metric label="Задержка пассажиров в салоне" value={forecast?.in_vehicle_delay_minutes} />}
         {forecast?.load_ratio && <Metric label="Доля занятых мест" value={forecast.load_ratio} />}
         {forecast?.capacity_risk && <Metric label="Риск нехватки вместимости" value={forecast.capacity_risk} />}
@@ -93,15 +99,15 @@ function Option({ item, status, disabled, confirm }: OptionProps) {
   </article>
 }
 
-export function DecisionOptions({ items, snapshot, network, statusOf, disabled, confirm, selectedAlertId }: {
-  selectedAlertId?: string; items: Recommendation[]; snapshot?: Snapshot; network?: Network; statusOf: StatusOf; disabled: boolean; confirm: OptionProps['confirm']
+export function DecisionOptions({ items, snapshot, network, statusOf, disabled, confirm, selectedAlertId, onlyLinkedAlerts = false }: {
+  selectedAlertId?: string; onlyLinkedAlerts?: boolean; items: Recommendation[]; snapshot?: Snapshot; network?: Network; statusOf: StatusOf; disabled: boolean; confirm: OptionProps['confirm']
 }) {
   const alerts = snapshot?.alerts ?? []
   const optionsByAlert = new Map<string, Recommendation[]>()
   const unlinked: Recommendation[] = []
   for (const item of items) {
     const direct = alerts.find((alert) => item.evidence_ids.includes(alert.id))
-    const capacityAlerts = item.kind === 'DISPATCH_RESERVE' || item.kind === 'SHORT_TURN'
+    const capacityAlerts = item.kind === 'DISPATCH_RESERVE' || item.kind === 'SHORT_TURN' || item.kind === 'TRANSFER'
       ? alerts.filter((alert) => alert.kind === 'CAPACITY_RISK' && alert.evidence_ids.some((id) => item.evidence_ids.includes(id)))
       : []
     const alert = direct ?? capacityAlerts.find((entry) => entry.id === selectedAlertId) ?? capacityAlerts[0]
@@ -111,7 +117,7 @@ export function DecisionOptions({ items, snapshot, network, statusOf, disabled, 
   const renderOption = (item: Recommendation) => <Option key={item.id} item={item} status={statusOf(item)} disabled={disabled} confirm={confirm} />
 
   return <>
-    {alerts.map((alert) => {
+    {alerts.filter((alert) => !onlyLinkedAlerts || optionsByAlert.has(alert.id)).map((alert) => {
       const options = optionsByAlert.get(alert.id) ?? []
       return <section className="decision-problem" data-kind={alert.kind} key={alert.id}
         id={`line-alert-${alert.id}`} tabIndex={-1} data-selected={selectedAlertId === alert.id}>
@@ -244,6 +250,9 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo, select
 
   const loading = online && requests?.revision !== revision
   const items = requests?.recommendations.status === 'fulfilled' ? requests.recommendations.value.items : []
+  const twoLines = Boolean(snapshot?.lines?.length)
+  const visibleOptions = items.filter((item) => item.calculation_version !== 'dispatch-v1'
+    && (!twoLines || item.kind === 'TRANSFER' || item.calculation_version === 'multiline-v1'))
   const events = requests?.journal.status === 'fulfilled' ? requests.journal.value : []
   const history = decisionHistory(events, receipts)
   const labels = new Map(items.map((item) => [item.id, actionLabels[item.kind]]))
@@ -298,13 +307,14 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo, select
     {terminal && <p>Приём решений по этому прогону закрыт.</p>}
     {loading && <p role="status">Обновляем рекомендации и журнал…</p>}
     {feedback && <p className="decision-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
-    {!snapshot?.lines?.length && <>
-    <h3 id="decision-problems" className="visually-hidden" tabIndex={-1}>Рекомендации по линии</h3>
-    {requests?.recommendations.status === 'rejected' && <p role="alert">{loadError(requests.recommendations.reason,
-      'Сервер пока не предоставляет рекомендации.', 'Не удалось загрузить рекомендации.')}</p>}
-    {requests?.recommendations.status === 'fulfilled' && !items.length && <p>Актуальных рекомендаций нет.</p>}
-    <DecisionOptions items={items.filter((item) => item.calculation_version !== 'dispatch-v1')} snapshot={snapshot} network={network} statusOf={statusOf} disabled={decisionDisabled} confirm={confirm} selectedAlertId={selectedAlertId} />
-    </>}
+    <section aria-labelledby="decision-problems">
+      <h3 id="decision-problems" className="visually-hidden" tabIndex={-1}>Рекомендации по линии</h3>
+      {requests?.recommendations.status === 'rejected' && <p role="alert">{loadError(requests.recommendations.reason,
+        'Сервер пока не предоставляет рекомендации.', 'Не удалось загрузить рекомендации.')}</p>}
+      {requests?.recommendations.status === 'fulfilled' && !visibleOptions.length && <p>Актуальных рекомендаций нет.</p>}
+      <DecisionOptions items={visibleOptions} snapshot={snapshot} network={network} statusOf={statusOf}
+        disabled={decisionDisabled} confirm={confirm} selectedAlertId={selectedAlertId} onlyLinkedAlerts={twoLines} />
+    </section>
     <section className="decision-journal" aria-labelledby="decision-journal-title">
       <h3 id="decision-journal-title">История решений и исполнения</h3>
       {requests?.journal.status === 'rejected' && <p role="alert">{loadError(requests.journal.reason,
@@ -316,7 +326,7 @@ function DecisionRun({ api, runId, network, online, sharedSnapshot, demo, select
         const lineName = (id: string) => network?.routes.find((item) => item.id === id)?.name ?? id
         const received = entry.acknowledged_at ?? command?.acknowledged_at
         return <li key={entry.id} data-decision-id={entry.id}>
-          <strong>{command ? actionLabels[command.kind] : labels.get(entry.recommendation_id) ?? `Рекомендация ${entry.recommendation_id}`}</strong>
+          <strong>{command ? driverCommandLabels[command.kind] : labels.get(entry.recommendation_id) ?? `Рекомендация ${entry.recommendation_id}`}</strong>
           {command && <div>{vehicleName(command.vehicle_id)} · {stop}
             {command.kind === 'HOLD' && ` · ${command.seconds} с`}
             {command.source_route_id && command.destination_route_id
@@ -359,7 +369,7 @@ export function DecisionPanel({ api, runId, snapshot, demo, network, online, sel
 
   const source = runId ? { runId, api } : fixture
   return <aside className="recommendation-card" aria-labelledby="recommendation-title">
-    <header className="card-heading"><h2 id="recommendation-title">{snapshot?.lines?.length ? 'Журнал команд' : 'Рекомендации'}</h2></header>
+    <header className="card-heading"><h2 id="recommendation-title">{snapshot?.lines?.length ? 'Рекомендации и журнал команд' : 'Рекомендации'}</h2></header>
     {source ? <DecisionRun key={source.runId} {...source} online={online} network={network} sharedSnapshot={snapshot} demo={demo} selectedAlertId={selectedAlertId} />
       : <div className="decisions-body" role={fixtureError ? 'alert' : 'status'}>
         {fixtureError ? 'Не удалось загрузить учебный прогон.' : demo ? 'Загружаем учебный прогон…' : 'Откройте прогон, чтобы получить рекомендации.'}

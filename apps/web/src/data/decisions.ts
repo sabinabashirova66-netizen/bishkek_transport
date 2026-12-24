@@ -1,5 +1,5 @@
 import { ApiClientError, type ApiClient } from '../api/client'
-import type { Alert, Decision, DecisionCreate, Recommendation, RunEvent, Snapshot } from '../api/types'
+import type { Alert, Decision, DecisionCreate, DriverCommand, Recommendation, RunEvent, Snapshot } from '../api/types'
 
 export type DecisionsApi = Pick<ApiClient, 'snapshot' | 'recommendations' | 'decide' | 'events'>
 
@@ -11,6 +11,12 @@ export const actionLabels: Record<Recommendation['kind'], string> = {
   PLAN_FREQUENCY_CHANGE: 'Запланировать изменение частоты',
   SHORT_TURN: 'Выполнить укороченный рейс',
   PLAN_FEEDER: 'Рассмотреть подвозящий маршрут',
+}
+
+export const driverCommandLabels: Record<DriverCommand['kind'], string> = {
+  HOLD: actionLabels.HOLD,
+  TRANSFER: actionLabels.TRANSFER,
+  RETURN_TRANSFER: 'Вернуть автобус на исходную линию',
 }
 
 export const problemLabels: Record<Alert['kind'], string> = {

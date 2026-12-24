@@ -2,11 +2,24 @@
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from apps.api.scenario_config import SCENARIO_ONLY, Mode, ScenarioConfig
+
+
+class _SmartFieldsModel(BaseModel):
+    optional_smart_fields: ClassVar[tuple[str, ...]] = ()
+
+    @model_serializer(mode="wrap")
+    def serialize_optional_smart_fields(self, handler: SerializerFunctionWrapHandler):
+        # Keep legacy DTOs byte-compatible while advertising the new fields in OpenAPI.
+        data = handler(self)
+        for field in self.optional_smart_fields:
+            if data.get(field) is None:
+                data.pop(field, None)
+        return data
 
 
 class Policy(str, Enum):
@@ -149,7 +162,9 @@ class ControlRequest(BaseModel):
     speed: float | None = Field(default=None, gt=0, le=100)
 
 
-class VehicleState(BaseModel):
+class VehicleState(_SmartFieldsModel):
+    optional_smart_fields = ("origin_route_id",)
+
     vehicle_id: str
     trip_id: str | None = None
     position: Position | None = None
@@ -161,6 +176,7 @@ class VehicleState(BaseModel):
     departure_seconds: int | None = Field(default=None, gt=0)
     hold_departure_seconds: int | None = Field(default=None, gt=0)
     route_id: str | None = None
+    origin_route_id: str | None = None
 
 
 class Observation(BaseModel):
@@ -212,7 +228,7 @@ class DriverHold(BaseModel):
 
 
 class DriverCommandCreate(BaseModel):
-    kind: Literal["HOLD", "TRANSFER"]
+    kind: Literal["HOLD", "TRANSFER", "RETURN_TRANSFER"]
     vehicle_id: str = Field(min_length=1, max_length=80)
     trip_id: str = Field(min_length=1, max_length=100)
     stop_id: str = Field(min_length=1, max_length=80)
@@ -227,18 +243,26 @@ class DriverCommand(DriverCommandCreate):
     execution_status: Literal["pending", "applied", "failed"]
 
 
-class CommandAvailability(BaseModel):
+class CommandAvailability(_SmartFieldsModel):
+    optional_smart_fields = ("return_reason",)
+
     vehicle_id: str
     hold_stop_id: str | None = None
     hold_reason: str | None = None
     transfer_reason: str | None = None
+    return_reason: str | None = None
 
 
-class LineState(BaseModel):
+class LineState(_SmartFieldsModel):
+    optional_smart_fields = ("max_load_ratio", "priority_score", "donor_protected_reason")
+
     route_id: str
     active_vehicle_count: int
     target_headway_seconds: float | None
     measured_headway_seconds: int | None
+    max_load_ratio: float | None = None
+    priority_score: float | None = None
+    donor_protected_reason: str | None = None
 
 
 class RoadDelay(BaseModel):
@@ -274,11 +298,15 @@ class Snapshot(BaseModel):
     transfer_destination_route_id: str | None = None
 
 
-class Forecast(BaseModel):
+class Forecast(_SmartFieldsModel):
+    optional_smart_fields = ("source_headway_minutes", "destination_headway_minutes")
+
     headway_minutes: DataValue | None = None
     load_ratio: DataValue | None = None
     capacity_risk: DataValue | None = None
     in_vehicle_delay_minutes: DataValue | None = None
+    source_headway_minutes: DataValue | None = None
+    destination_headway_minutes: DataValue | None = None
 
 
 class Recommendation(BaseModel):

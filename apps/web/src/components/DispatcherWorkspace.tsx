@@ -84,7 +84,14 @@ export function DispatcherWorkspace({ data, demo, online, api, runId, run, snaps
         <div><dt>Машин на линии</dt><dd>{line.active_vehicle_count}</dd></div>
         <div><dt>Целевой интервал</dt><dd>{formatInterval(line.target_headway_seconds)}</dd></div>
         <div><dt>Интервал на первой остановке</dt><dd>{formatInterval(line.measured_headway_seconds)}</dd></div>
+        {line.priority_score != null && <>
+          <div><dt>Макс. загрузка</dt><dd>{line.max_load_ratio == null ? 'Нет данных' : `${decimal.format(line.max_load_ratio * 100)}%`}</dd></div>
+          <div><dt>Приоритет</dt><dd>{decimal.format(line.priority_score)}</dd></div>
+        </>}
       </dl>
+      {line.donor_protected_reason && <p className="line-status critical">{line.donor_protected_reason}</p>}
+      {line.priority_score != null && line.route_id === routeId && !line.donor_protected_reason
+        && <p className="line-status stable">Защита донора · ограничений по линии нет</p>}
     </article>)}
     </div>}
     {!demo && !transferRun && <article className="line-card api-line-card" data-selected="true">

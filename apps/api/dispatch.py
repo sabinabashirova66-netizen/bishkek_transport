@@ -18,6 +18,11 @@ from apps.api.schemas import (
 )
 
 
+DRIVER_COMMAND_KINDS: dict[str, Literal["HOLD", "TRANSFER", "RETURN_TRANSFER"]] = {
+    "HOLD": "HOLD", "TRANSFER": "TRANSFER", "RETURN_TRANSFER": "RETURN_TRANSFER",
+}
+
+
 class Dispatch:
     def __init__(self, run_id: str, observations: Observations) -> None:
         self._run_id = run_id
@@ -40,9 +45,11 @@ class Dispatch:
             status = decision.execution_status
             command = self._options[body.recommendation_id].command
             if (body.actor.startswith("policy:") or status == "not_applicable" or command is None
-                    or command.stop_id is None or command.trip_id is None or command.kind not in {"HOLD", "TRANSFER"}):
+                    or command.stop_id is None or command.trip_id is None):
                 continue
-            kind: Literal["HOLD", "TRANSFER"] = "HOLD" if command.kind == "HOLD" else "TRANSFER"
+            kind = DRIVER_COMMAND_KINDS.get(command.kind)
+            if kind is None:
+                continue
             commands.append(DriverCommand(
                 id=decision.id, kind=kind, stop_id=command.stop_id, trip_id=command.trip_id,
                 vehicle_id=command.vehicle_id, seconds=command.seconds, execution_status=status,
@@ -50,6 +57,16 @@ class Dispatch:
                 acknowledged_at=self._acknowledged.get(decision.id),
             ))
         return commands
+
+    def origin_route(self, vehicle_id: str, current_route: str) -> str | None:
+        for body, _, decision in reversed(self._decisions.values()):
+            if decision.execution_status != "applied":
+                continue
+            command = self._options[body.recommendation_id].command
+            if (command and command.kind == "TRANSFER" and command.vehicle_id == vehicle_id
+                    and command.destination_route_id == current_route):
+                return command.source_route_id
+        return None
 
     def acknowledge(self, second: int, decision_id: str, vehicle_id: str) -> tuple[DriverCommand, bool]:
         command = next((item for item in self.driver_commands()
