@@ -8,7 +8,9 @@ final class ScenarioInputs {
     static final List<String> MODES = List.of("door", "fare_complete", "fare_partial", "sensor_failure");
     private static final Map<String, Object> DEFAULTS = obj("traffic_jitter_seconds", 90, "alternating_delay_seconds", 0,
             "door_counter_failure", false, "observation_mode", "door", "fare_miss_rate", 0.0,
-            "reserve_constraints", null, "transfer", null);
+            "reserve_constraints", null, "transfer", null, "peak_end_second", null, "cabin_wave_drop_ratio", null);
+    private static final Set<String> OPTIONAL_TRANSFER = Set.of("max_donor_headway_seconds", "max_donor_load_ratio",
+            "return_after_normal_trips", "return_on_donor_overload", "destination_reserve_vehicles");
     private static final Set<String> POSITIVE = Set.of("capacity", "demand_passengers_per_hour", "cycle_minutes", "active_vehicles");
     private static final Set<String> NON_NEGATIVE = Set.of("reserve_vehicles", "traffic_jitter_seconds", "alternating_delay_seconds");
     static final Map<String, Object> LABELS = obj("observation_mode", "Источник наблюдений",
@@ -33,6 +35,14 @@ final class ScenarioInputs {
             if (Objects.equals(actual, value) || (actual instanceof Number a && value instanceof Number b
                     && a.doubleValue() == b.doubleValue())) result.remove(key);
         });
+        if (result.get("transfer") instanceof Map<?, ?> raw) {
+            var cleaned = new LinkedHashMap<String, Object>();
+            raw.forEach((key, value) -> {
+                String name = String.valueOf(key);
+                if (!OPTIONAL_TRANSFER.contains(name) || value != null) cleaned.put(name, value);
+            });
+            result.put("transfer", cleaned);
+        }
         return result;
     }
 
@@ -92,8 +102,69 @@ final class ScenarioInputs {
         if (number(values, "fare_miss_rate") > 0 && !"fare_partial".equals(values.get("observation_mode"))) {
             errors.put("fare_miss_rate", "Пропуски допустимы только для неполной регистрации");
         }
+        validateOptionalFields(values, errors);
         if (!errors.isEmpty()) fieldErrors(errors);
         return values;
+    }
+
+    static void validate(Map<String, Object> config) {
+        var errors = new LinkedHashMap<String, Object>();
+        validateOptionalFields(defaults(config), errors);
+        if (!errors.isEmpty()) fieldErrors(errors);
+    }
+
+    private static void validateOptionalFields(Map<String, Object> values, Map<String, Object> errors) {
+        Object peak = values.get("peak_end_second");
+        if (peak != null) {
+            if (!isWholeInteger(peak)) errors.put("peak_end_second", "Введите целое число.");
+            else {
+                long n = ((Number) peak).longValue();
+                if (n < 1 || n > Simulation.DURATION) {
+                    errors.put("peak_end_second", "Секунда окончания пика должна быть в диапазоне 1..7200.");
+                }
+            }
+        }
+        Object wave = values.get("cabin_wave_drop_ratio");
+        if (wave != null) {
+            if (!isFiniteNumber(wave)) errors.put("cabin_wave_drop_ratio", "Введите число.");
+            else {
+                double n = ((Number) wave).doubleValue();
+                if (n <= 0 || n > 1) errors.put("cabin_wave_drop_ratio", "Порог волны салона должен быть в диапазоне (0, 1].");
+            }
+        }
+        Object rawTransfer = values.get("transfer");
+        if (rawTransfer instanceof Map<?, ?> transfer) {
+            Object maxHeadway = transfer.get("max_donor_headway_seconds");
+            if (maxHeadway != null && (!isWholeInteger(maxHeadway) || ((Number) maxHeadway).longValue() < 1)) {
+                errors.put("transfer.max_donor_headway_seconds", "Введите целое число больше нуля.");
+            }
+            Object maxLoad = transfer.get("max_donor_load_ratio");
+            if (maxLoad != null) {
+                if (!isFiniteNumber(maxLoad) || ((Number) maxLoad).doubleValue() <= 0 || ((Number) maxLoad).doubleValue() > 1) {
+                    errors.put("transfer.max_donor_load_ratio", "Предельная загрузка донора должна быть в диапазоне (0, 1].");
+                }
+            }
+            Object returnTrips = transfer.get("return_after_normal_trips");
+            if (returnTrips != null && (!isWholeInteger(returnTrips) || ((Number) returnTrips).longValue() < 1)) {
+                errors.put("transfer.return_after_normal_trips", "Введите целое число больше нуля.");
+            }
+            Object returnOnOverload = transfer.get("return_on_donor_overload");
+            if (returnOnOverload != null && !(returnOnOverload instanceof Boolean)) {
+                errors.put("transfer.return_on_donor_overload", "Выберите логическое значение.");
+            }
+            Object destinationReserve = transfer.get("destination_reserve_vehicles");
+            if (destinationReserve != null && (!isWholeInteger(destinationReserve) || ((Number) destinationReserve).longValue() < 0)) {
+                errors.put("transfer.destination_reserve_vehicles", "Введите неотрицательное целое число.");
+            }
+        }
+    }
+
+    private static boolean isWholeInteger(Object value) {
+        return value instanceof Integer || value instanceof Long || value instanceof java.math.BigInteger;
+    }
+
+    private static boolean isFiniteNumber(Object value) {
+        return value instanceof Number n && Double.isFinite(n.doubleValue());
     }
 
     static void fieldErrors(Map<String, Object> errors) {

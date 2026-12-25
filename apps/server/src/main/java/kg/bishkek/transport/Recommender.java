@@ -122,6 +122,17 @@ final class Recommender {
                 .filter(Objects::nonNull).distinct().reduce((a, b) -> a + ". " + b).orElse(null);
         String reserveReason = reserve == null ? Objects.requireNonNullElse(reserveBlock, "Нет готовой резервной машины.")
                 : sustained.isEmpty() ? "Для пробного выпуска нужен повторный риск нехватки мест." : null;
+        if (reserveReason == null && sustained.stream().allMatch(stop -> CabinWaveAnalyzer.isTransientWave(line, stop))) {
+            reserveReason = "Волна салона: ожидается массовая высадка на следующей остановке без перегруза до неё.";
+        }
+        if (reserveReason == null) {
+            Integer peakEnd = line.config.get("peak_end_second") instanceof Number n ? n.intValue() : null;
+            int focusIndex = Math.max(0, stops.indexOf(focus));
+            int eta = PeakEtaCalculator.etaToStopSeconds(line, 0, focusIndex);
+            if (!PeakEtaCalculator.arrivesBeforePeakEnd(second, eta, peakEnd)) {
+                reserveReason = "Резервный автобус не успеет доехать до проблемного участка до спада пика.";
+            }
+        }
         double newInterval = line.cycle / (60.0 * (line.deployed() + 1));
         options.add(factory.option("DISPATCH_RESERVE", risk, List.of(
                 "Занимает одну машину до конца прогона. Действующие рейсы сохраняются.",

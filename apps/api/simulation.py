@@ -1,5 +1,7 @@
 """Private event calendar and passenger state for the one-direction simulation."""
 
+from __future__ import annotations
+
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,8 +19,9 @@ from apps.api.fares import FareTapEvent, FareTrip, tap
 from apps.api.observations import Observations
 from apps.api.recommender import HOLD_LIMIT_SECONDS, Command
 from apps.api.route_geometry import RouteGeometry
-from apps.api.scenario_config import ScenarioConfig
+from apps.api.scenario_config import ScenarioConfig, TransferConfig
 from apps.api.schemas import Observation, RoadDelay, RunMetrics
+from apps.api.transfer_rules import donor_block, has_donor_overload, has_smart_transfer_rules
 
 DURATION = 7200
 TRAFFIC_WINDOW = 300
@@ -89,8 +92,13 @@ class _Bus:
     release: Callable[[int, bool], None] | None = None
     hold_active: bool = False
     holding_until_departure: Callable[[int, bool], None] | None = None
-    transfer: tuple["Simulation", Callable[[int, bool], None]] | None = None
+    transfer: tuple[Simulation, Callable[[int, bool], None] | None, bool] | None = None
     removed: bool = False
+    origin_route: str | None = None
+    normal_trips_after_transfer: int = 0
+    trip_had_overload: bool = False
+    origin_simulation: Simulation | None = None
+    return_config: TransferConfig | None = None
 
 
 class Simulation:
@@ -136,9 +144,42 @@ class Simulation:
     def manifest_hash(self) -> str:
         return self._manifest.digest
 
+    @property
+    def config(self) -> ScenarioConfig:
+        return self._config
+
+    @property
+    def observations(self) -> Observations:
+        return self._observations
+
+    @property
+    def stop_ids(self) -> tuple[str, ...]:
+        return tuple(stop[0] for stop in self._stops)
+
+    @property
+    def route_id(self) -> str:
+        return self._config.route_id
+
+    @property
+    def cycle_seconds(self) -> int:
+        return self._cycle
+
+    @property
+    def leg_seconds(self) -> int:
+        return self._leg_seconds
+
+    def current_traffic(self) -> tuple[int, ...]:
+        return self._current_traffic()
+
     def _current_traffic(self) -> tuple[int, ...]:
         bucket = min(self.second // self._manifest.traffic_window, len(self._manifest.traffic) - 1)
         return self._manifest.traffic[bucket]
+
+    def bus(self, vehicle_id: str) -> _Bus | None:
+        return next((item for item in self._buses if item.id == vehicle_id and not item.removed), None)
+
+    def pending_transfers(self) -> int:
+        return sum(not item.removed and item.transfer is not None for item in self._buses)
 
     def road_delays(self) -> list[RoadDelay]:
         return [
@@ -217,23 +258,51 @@ class Simulation:
             return "У автобуса уже есть незавершённое действие."
         return None
 
-    def transfer_block(self, vehicle_id: str, trip_id: str | None, minimum: int) -> str | None:
-        bus = next((item for item in self._buses if item.id == vehicle_id and not item.removed), None)
+    def base_transfer_block(self, vehicle_id: str, trip_id: str | None, minimum: int) -> str | None:
+        bus = self.bus(vehicle_id)
         if bus is None or bus.reserve or not bus.trip or bus.trip != trip_id:
             return "Нет подходящего автобуса на рейсе исходной линии."
         if bus.hold or bus.holding_until_departure or bus.transfer or bus.short_turn:
             return "У автобуса уже есть незавершённое действие."
-        pending = sum(item.transfer is not None for item in self._buses)
-        if self.deployed_count() - pending <= minimum:
+        if self.deployed_count() - self.pending_transfers() <= minimum:
             return f"На исходной линии должно остаться не менее {minimum} автобусов."
         return None
 
+    def transfer_block(self, vehicle_id: str, trip_id: str | None, minimum: int) -> str | None:
+        if has_smart_transfer_rules(self._config) and self._config.transfer is not None:
+            effective = self._config.transfer.model_copy(update={"minimum_source_vehicles": minimum})
+            return donor_block(self, vehicle_id, trip_id, effective)
+        return self.base_transfer_block(vehicle_id, trip_id, minimum)
+
     def schedule_transfer(self, command: Command, result: Callable[[int, bool], None],
-                          *, destination: "Simulation", minimum: int) -> bool:
+                          *, destination: Simulation, minimum: int) -> bool:
         if self.transfer_block(command.vehicle_id, command.trip_id, minimum):
             return False
-        bus = next(item for item in self._buses if item.id == command.vehicle_id and not item.removed)
-        bus.transfer = (destination, result)
+        bus = self.bus(command.vehicle_id)
+        if bus is None:
+            return False
+        bus.transfer = (destination, result, False)
+        return True
+
+    def return_transfer_block(self, bus: _Bus | str | None, origin: Simulation | None) -> str | None:
+        resolved = self.bus(bus) if isinstance(bus, str) else bus
+        if resolved is None or resolved.removed or resolved.reserve or not resolved.trip:
+            return "Нет подходящего автобуса на рейсе принимающей линии."
+        if origin is None or resolved.origin_route is None or resolved.origin_route != origin.route_id:
+            return "Автобус должен находиться на принимающей линии после перевода."
+        if resolved.hold or resolved.holding_until_departure or resolved.transfer or resolved.short_turn:
+            return "У автобуса уже есть незавершённое действие."
+        return None
+
+    def schedule_return_transfer(
+        self, bus: _Bus | str | None, origin: Simulation, result: Callable[[int, bool], None] | None,
+    ) -> bool:
+        if self.second + 1 > DURATION or self.return_transfer_block(bus, origin) is not None:
+            return False
+        resolved = self.bus(bus) if isinstance(bus, str) else bus
+        if resolved is None:
+            return False
+        resolved.transfer = (origin, result, True)
         return True
 
     def dispatch_reserve(self) -> bool:
@@ -284,7 +353,8 @@ class Simulation:
                 bus.holding_until_departure(self.second, False)
                 bus.holding_until_departure = None
             if bus.transfer is not None:
-                bus.transfer[1](self.second, False)
+                if bus.transfer[1] is not None:
+                    bus.transfer[1](self.second, False)
                 bus.transfer = None
             if bus.release is not None:
                 bus.release(self.second, False)
@@ -315,11 +385,14 @@ class Simulation:
 
     def _arrive(self, index: int, *, start: bool) -> None:
         bus = self._buses[index]
+        if bus.removed:
+            return
         if start:
             bus.trip_count += 1
             bus.trip = f"{bus.id}-trip-{bus.trip_count}"
             bus.trip_start = self.second
             bus.stop = 0
+            bus.trip_had_overload = False
         else:
             assert bus.next_stop is not None
             bus.stop = bus.next_stop
@@ -403,6 +476,13 @@ class Simulation:
             self._config.capacity, terminal, starts_empty=start,
             full_route=bus.short_turn is None,
         ), observation)
+        if bus.origin_route is not None and self._observations.measurements:
+            latest = self._observations.measurements[-1]
+            if latest.trip_id == bus.trip and (
+                latest.boardings.censored
+                or (latest.load_after.value is not None and latest.load_after.value + 1e-9 >= 0.90 * self._config.capacity)
+            ):
+                bus.trip_had_overload = True
         if terminal:
             self._schedule(self.second + dwell, "return", index)
         else:
@@ -424,22 +504,52 @@ class Simulation:
 
     def _return(self, index: int) -> None:
         bus = self._buses[index]
+        if bus.removed:
+            return
         self._served_bus_seconds += self.second - bus.trip_start
         bus.trip = None
+        if bus.origin_route is not None:
+            if bus.trip_had_overload:
+                bus.normal_trips_after_transfer = 0
+            else:
+                bus.normal_trips_after_transfer += 1
+            bus.trip_had_overload = False
         if bus.transfer is not None:
-            destination, result = bus.transfer
+            destination, result, returning = bus.transfer
             bus.transfer = None
-            bus.removed = True
-            self._fleet_changed_at = self.second
-            destination._fleet_changed_at = self.second
-            incoming = _Bus(bus.id, False, trip_count=bus.trip_count, release=result)
-            destination._buses.append(incoming)
-            destination._schedule(self.second, "start", len(destination._buses) - 1)
+            self._execute_transfer(bus, destination, result, returning)
+            return
+        if self._should_auto_return(bus):
+            assert bus.origin_simulation is not None
+            self._execute_transfer(bus, bus.origin_simulation, None, True)
             return
         if bus.short_turn is not None:
             self._schedule(self.second + bus.short_turn[1], "reserve_ready", index)
         else:
             self._schedule(max(self.second + self._cycle // 4, bus.trip_start + self._cycle), "start", index)
+
+    def _execute_transfer(
+        self, bus: _Bus, destination: Simulation, result: Callable[[int, bool], None] | None, returning: bool,
+    ) -> None:
+        bus.removed = True
+        self._fleet_changed_at = self.second
+        destination._fleet_changed_at = self.second
+        incoming = _Bus(
+            bus.id, False, trip_count=bus.trip_count, release=result,
+            origin_route=None if returning else self.route_id,
+            origin_simulation=None if returning else self,
+            return_config=None if returning else self._config.transfer,
+        )
+        destination._buses.append(incoming)
+        destination._schedule(self.second, "start", len(destination._buses) - 1)
+
+    def _should_auto_return(self, bus: _Bus) -> bool:
+        if bus.origin_route is None or bus.origin_simulation is None or bus.return_config is None:
+            return False
+        target_trips = bus.return_config.return_after_normal_trips
+        if target_trips is not None and bus.normal_trips_after_transfer >= target_trips:
+            return True
+        return bool(bus.return_config.return_on_donor_overload) and has_donor_overload(bus.origin_simulation)
 
     def departure_times(self) -> dict[str, int]:
         return {
