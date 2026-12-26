@@ -19,7 +19,11 @@ final class Simulation {
     record Event(int second, int order, Kind kind, int index) {}
     enum Kind { DEMAND, START, ARRIVE, DEPART, RETURN, RESERVE_READY }
     record Hold(int stop, int seconds, boolean completeOnDeparture, Result result) {}
-    record Transfer(Simulation destination, Result result) {}
+    record Transfer(Simulation destination, Result result, boolean returning) {
+        Transfer(Simulation destination, Result result) {
+            this(destination, result, false);
+        }
+    }
     record ShortTurn(int stop, int seconds) {}
     interface Result { void accept(int second, boolean applied); }
 
@@ -41,6 +45,11 @@ final class Simulation {
         Result release;
         Transfer transfer;
         ShortTurn shortTurn;
+        String originRoute;
+        int normalTripsAfterTransfer;
+        private boolean tripHadOverload;
+        private Simulation originSimulation;
+        private Map<String, Object> returnConfig;
 
         Bus(String id, boolean reserve) {
             this.id = id;
@@ -161,10 +170,12 @@ final class Simulation {
 
     private void arrive(int index, boolean beginning) {
         Bus bus = buses.get(index);
+        if (bus.removed) return;
         if (beginning) {
             bus.trip = bus.id + "-trip-" + ++bus.tripCount;
             bus.start = second;
             bus.stop = 0;
+            bus.tripHadOverload = false;
         } else {
             bus.stop = bus.next;
         }
@@ -214,6 +225,13 @@ final class Simulation {
         bus.next = terminal ? -1 : bus.stop + 1;
         bus.departure = bus.arrival = second + dwell;
         observations.observe(bus, beginning, terminal, boarding, leaving);
+        if (bus.originRoute != null && !observations.measurements.isEmpty()) {
+            var latest = observations.measurements.getLast();
+            if (bus.trip.equals(latest.trip()) && (latest.censored()
+                    || (latest.load() != null && latest.load() + 1e-9 >= 0.90 * capacity))) {
+                bus.tripHadOverload = true;
+            }
+        }
         schedule(bus.departure, terminal ? Kind.RETURN : Kind.DEPART, index);
     }
 
@@ -230,25 +248,51 @@ final class Simulation {
 
     private void returnBus(int index) {
         Bus bus = buses.get(index);
+        if (bus.removed) return;
         servedBusSeconds += second - bus.start;
         bus.trip = null;
+        if (bus.originRoute != null) {
+            if (bus.tripHadOverload) bus.normalTripsAfterTransfer = 0;
+            else bus.normalTripsAfterTransfer++;
+            bus.tripHadOverload = false;
+        }
         if (bus.transfer != null) {
             Transfer transfer = bus.transfer;
             bus.transfer = null;
-            bus.removed = true;
-            fleetChanged = second;
-            Simulation destination = transfer.destination();
-            destination.fleetChanged = second;
-            Bus incoming = new Bus(bus.id, false);
-            incoming.tripCount = bus.tripCount;
-            incoming.release = transfer.result();
-            destination.buses.add(incoming);
-            destination.schedule(second, Kind.START, destination.buses.size() - 1);
+            executeTransfer(bus, transfer.destination(), transfer.result(), transfer.returning());
+        } else if (shouldAutoReturn(bus)) {
+            executeTransfer(bus, bus.originSimulation, null, true);
         } else if (bus.shortTurn != null) {
             schedule(second + bus.shortTurn.seconds(), Kind.RESERVE_READY, index);
         } else {
             schedule(Math.max(second + cycle / 4, bus.start + cycle), Kind.START, index);
         }
+    }
+
+    private void executeTransfer(Bus bus, Simulation destination, Result result, boolean returning) {
+        bus.removed = true;
+        fleetChanged = second;
+        destination.fleetChanged = second;
+        Bus incoming = new Bus(bus.id, false);
+        incoming.tripCount = bus.tripCount;
+        incoming.release = result;
+        if (!returning) {
+            incoming.originRoute = route;
+            incoming.originSimulation = this;
+            incoming.returnConfig = get(config, "transfer");
+        }
+        destination.buses.add(incoming);
+        destination.schedule(second, Kind.START, destination.buses.size() - 1);
+    }
+
+    private boolean shouldAutoReturn(Bus bus) {
+        if (bus.originRoute == null || bus.originSimulation == null || bus.returnConfig == null) return false;
+        if (bus.returnConfig.get("return_after_normal_trips") instanceof Number trips
+                && bus.normalTripsAfterTransfer >= trips.intValue()) {
+            return true;
+        }
+        return Boolean.TRUE.equals(bus.returnConfig.get("return_on_donor_overload"))
+                && TransferRules.hasDonorOverload(bus.originSimulation);
     }
 
     Bus bus(String identifier) {
@@ -267,14 +311,43 @@ final class Simulation {
         return busy(bus) ? "У автобуса уже есть незавершённое действие." : null;
     }
 
-    String transferBlock(Bus bus, String trip, int minimum) {
-        if (bus == null || bus.reserve || bus.trip == null || !bus.trip.equals(trip)) {
+    int pendingTransfers() {
+        return (int) buses.stream().filter(item -> !item.removed && item.transfer != null).count();
+    }
+
+    String baseTransferBlock(Bus bus, String trip, int minimum) {
+        if (bus == null || bus.removed || bus.reserve || bus.trip == null || !bus.trip.equals(trip)) {
             return "Нет подходящего автобуса на рейсе исходной линии.";
         }
         if (busy(bus)) return "У автобуса уже есть незавершённое действие.";
-        long pending = buses.stream().filter(item -> item.transfer != null).count();
-        return deployed() - pending <= minimum
+        return deployed() - pendingTransfers() <= minimum
                 ? "На исходной линии должно остаться не менее " + minimum + " автобусов." : null;
+    }
+
+    String transferBlock(Bus bus, String trip, int minimum) {
+        Map<String, Object> transferConfig = get(config, "transfer");
+        if (TransferRules.hasSmartTransferRules(config, transferConfig)) {
+            var effective = new LinkedHashMap<>(transferConfig);
+            effective.put("minimum_source_vehicles", minimum);
+            return TransferRules.donorBlock(this, bus, trip, effective);
+        }
+        return baseTransferBlock(bus, trip, minimum);
+    }
+
+    String returnTransferBlock(Bus bus, Simulation origin) {
+        if (bus == null || bus.removed || bus.reserve || bus.trip == null) {
+            return "Нет подходящего автобуса на рейсе принимающей линии.";
+        }
+        if (origin == null || bus.originRoute == null || !bus.originRoute.equals(origin.route)) {
+            return "Автобус должен находиться на принимающей линии после перевода.";
+        }
+        return busy(bus) ? "У автобуса уже есть незавершённое действие." : null;
+    }
+
+    boolean scheduleReturnTransfer(Bus bus, Simulation origin, Result result) {
+        if (second + 1 > DURATION || returnTransferBlock(bus, origin) != null) return false;
+        bus.transfer = new Transfer(origin, result, true);
+        return true;
     }
 
     boolean schedule(Command command, Result result, boolean manualHold, Simulation destination, int minimum) {
@@ -316,7 +389,7 @@ final class Simulation {
         for (Bus bus : buses) {
             if (bus.hold != null) bus.hold.result().accept(second, false);
             if (bus.held != null) bus.held.accept(second, false);
-            if (bus.transfer != null) bus.transfer.result().accept(second, false);
+            if (bus.transfer != null && bus.transfer.result() != null) bus.transfer.result().accept(second, false);
             if (bus.release != null) bus.release.accept(second, false);
             bus.hold = null;
             bus.held = null;
@@ -378,7 +451,11 @@ final class Simulation {
         return deployed > 0 ? (double) cycle / deployed : null;
     }
 
-    private int[] currentTraffic() {
+    int legSeconds() {
+        return legSeconds;
+    }
+
+    int[] currentTraffic() {
         return traffic[Math.min(second / trafficWindow, traffic.length - 1)];
     }
 

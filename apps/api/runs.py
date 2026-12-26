@@ -1,7 +1,7 @@
 """Persistent simulation runs and the transactional dispatcher."""
 
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -23,9 +23,12 @@ from apps.api.estimator import Estimator, timestamp
 from apps.api.models import (
     ComparisonRecord, ComparisonRunRecord, RouteRecord, RunEventRecord, RunMetricsRecord, RunRecord, ScenarioRecord,
 )
+from apps.api.multiline_recommender import Checks, Line, donor_limits, priority_block, reserve, transfer
 from apps.api.observations import Observations
+from apps.api.peak_eta import arrives_before_peak_end, eta_to_stop_seconds
 from apps.api.policy import PolicyExecutor
 from apps.api.route_geometry import RouteGeometry
+from apps.api.route_priority import score
 from apps.api.scenario_config import ScenarioConfig
 from apps.api.recommender import Command, Fleet, OperatingLimits, Option, recommend
 from apps.api.schemas import (
@@ -34,6 +37,7 @@ from apps.api.schemas import (
     Run, RunCreate, RunEvent, RunMetrics, RunStatus, Snapshot, VehicleState,
 )
 from apps.api.simulation import DURATION, Simulation
+from apps.api.transfer_rules import donor_block, has_capacity_risk
 
 logger = logging.getLogger(__name__)
 MODEL_VERSION = "a6-v1"
@@ -62,16 +66,28 @@ class _LiveRun:
         self.route_id = config.route_id
         self.capacity = config.capacity
         self.transfer = config.transfer
+        self.peak_end_second: int | None = getattr(config, "peak_end_second", None)
+        self.max_donor_headway: int | None = getattr(self.transfer, "max_donor_headway_seconds", None)
+        self.max_donor_load: float | None = getattr(self.transfer, "max_donor_load_ratio", None)
+        destination_reserve = getattr(self.transfer, "destination_reserve_vehicles", None) or 0
+        self.smart_transfer = self.transfer is not None and (
+            any(value is not None for value in (
+                self.peak_end_second, getattr(config, "cabin_wave_drop_ratio", None), self.max_donor_headway,
+                self.max_donor_load, getattr(self.transfer, "return_after_normal_trips", None),
+            )) or bool(getattr(self.transfer, "return_on_donor_overload", None)) or destination_reserve > 0
+        )
+        self.stop_ids = {self.route_id: stop_ids}
         self.transfer_stop = None
         self.lines = {config.route_id: (self.simulation, self.observations, config.cycle_minutes)}
         destination = params.get("destination")
         if self.transfer is not None and destination is not None:
             spec = self.transfer
             target_stops = tuple(tuple(stop) for stop in destination["stops"])
+            self.stop_ids[spec.destination_route_id] = tuple(stop[0] for stop in target_stops)
             target_config = config.model_copy(update={
                 "route_id": spec.destination_route_id, "cycle_minutes": spec.destination_cycle_minutes,
                 "active_vehicles": spec.destination_vehicles, "demand_passengers_per_hour": spec.destination_demand,
-                "reserve_vehicles": 0, "reserve_constraints": None, "transfer": None,
+                "reserve_vehicles": destination_reserve, "reserve_constraints": None, "transfer": None,
             })
             target_geometry = destination["geometry"]
             target_path = RouteGeometry(
@@ -97,6 +113,9 @@ class _LiveRun:
         self.limits = OperatingLimits(
             stop_ids, config.capacity, config.cycle_minutes, config.planning_load_ratio,
             frozenset(params["hold_stops"]), tuple(tuple(turn) for turn in params["turnbacks"]),
+            peak_end_second=config.peak_end_second,
+            cabin_wave_drop_ratio=config.cabin_wave_drop_ratio,
+            leg_seconds=self.simulation.leg_seconds,
         )
         self.dispatch = Dispatch(record.id, self.observations)
         self.record = Run(
@@ -132,8 +151,62 @@ class _LiveRun:
             options = recommend(
                 self.record.id, timestamp(second), self.limits, fleet,
                 estimator.full_route_measurements, estimator.segment_profile,
+                road_delays=self.simulation.road_delays(),
             )
+            if self.smart_transfer and self.transfer and self.transfer.destination_route_id in self.lines:
+                vehicles = self.vehicles()
+                source = self.observed_line(self.route_id, vehicles)
+                destination = self.observed_line(self.transfer.destination_route_id, vehicles)
+                move = transfer(self.record.id, timestamp(second), source, destination, self.transfer_stop,
+                                self.transfer_checks(source))
+                if move:
+                    options.append(move)
+                dispatch_reserve = reserve(self.record.id, timestamp(second), source, destination, options)
+                if dispatch_reserve:
+                    options = [option for option in options if option.recommendation.kind != "DISPATCH_RESERVE"]
+                    options.append(dispatch_reserve)
         return self.dispatch.refresh(second, options)
+
+    def observed_line(self, route_id: str, vehicles: list[VehicleState]) -> Line:
+        simulation, observations, cycle = self.lines[route_id]
+        visible = [vehicle for vehicle in vehicles if vehicle.route_id == route_id]
+        deployed = simulation.deployed_count()
+        priority = score(timestamp(simulation.second), self.capacity, observations.estimator.full_route_measurements,
+                         self.stop_ids[route_id][-1], visible, simulation.measured_headway(),
+                         cycle * 60 / deployed if deployed else None)
+        return Line(route_id, cycle * 60, deployed, visible, simulation.ready_reserves(), priority)
+
+    def transfer_checks(self, source: Line) -> Checks:
+        def check_donor(vehicle: str, trip: str) -> str | None:
+            return donor_block(self.simulation, vehicle, trip, self.transfer)
+
+        def check_peak(vehicle: str) -> str | None:
+            if self.peak_end_second is None:
+                return None
+            stops = self.stop_ids[self.route_id]
+            public = next(item for item in source.vehicles if item.vehicle_id == vehicle)
+            start = stops.index(public.next_stop_id) - 1 if public.next_stop_id in stops else len(stops) - 1
+            eta = eta_to_stop_seconds(self.simulation, max(0, start), len(stops) - 1)
+            return (
+                None if arrives_before_peak_end(self.simulation.second, eta, self.peak_end_second)
+                else "Автобус не успеет до спада пика."
+            )
+
+        return Checks(check_donor, check_peak)
+
+    def schedule(self, command: Command, result: Callable[[int, bool], None]) -> bool:
+        if command.kind == "TRANSFER":
+            if (not self.transfer or not self.transfer_stop or self.transfer_stop != command.stop_id
+                    or command.source_route_id != self.route_id
+                    or command.destination_route_id != self.transfer.destination_route_id
+                    or self.transfer.destination_route_id not in self.lines):
+                return False
+            return self.simulation.schedule_transfer(
+                command, result, destination=self.lines[self.transfer.destination_route_id][0],
+                minimum=self.transfer.minimum_source_vehicles,
+            )
+        line = self.lines.get(command.source_route_id or self.route_id)
+        return line is not None and line[0].schedule_command(command, result)
 
     def vehicles(self) -> list[VehicleState]:
         vehicles = []
@@ -149,10 +222,26 @@ class _LiveRun:
                     vehicle.hold_departure_seconds = hold_times.get(vehicle.vehicle_id)
                 if self.transfer:
                     vehicle.route_id = route_id
+                    if self.smart_transfer:
+                        bus = simulation.bus(vehicle.vehicle_id)
+                        vehicle.origin_route_id = bus.origin_route if bus is not None else None
                 vehicles.append(vehicle)
         return vehicles
 
-    def command_availability(self, vehicle: VehicleState) -> CommandAvailability:
+    def return_block(self, vehicle: VehicleState) -> str | None:
+        if self.record.status in TERMINAL or self.record.run_mode != "manual":
+            return "Приём команд по этому прогону закрыт."
+        if self.transfer_stop is None:
+            return "В сценарии нет согласованной точки перехода."
+        if not self.smart_transfer or vehicle.origin_route_id is None:
+            return "Автобус должен находиться на принимающей линии после перевода."
+        route_id = vehicle.route_id or self.route_id
+        origin_entry = self.lines.get(vehicle.origin_route_id)
+        return self.lines[route_id][0].return_transfer_block(
+            vehicle.vehicle_id, origin_entry[0] if origin_entry is not None else None,
+        )
+
+    def command_availability(self, vehicle: VehicleState, checks: Checks | None = None) -> CommandAvailability:
         blocked = "Приём команд по этому прогону закрыт."
         if self.record.status in TERMINAL or self.record.run_mode != "manual":
             return CommandAvailability(vehicle_id=vehicle.vehicle_id, hold_reason=blocked, transfer_reason=blocked)
@@ -172,28 +261,58 @@ class _LiveRun:
             transfer_reason = simulation.transfer_block(
                 vehicle.vehicle_id, vehicle.trip_id, self.transfer.minimum_source_vehicles,
             )
-        return CommandAvailability(vehicle_id=vehicle.vehicle_id, hold_stop_id=hold_stop if not hold_reason else None,
-                                   hold_reason=hold_reason, transfer_reason=transfer_reason)
+        if transfer_reason is None and checks is not None and vehicle.trip_id is not None:
+            transfer_reason = checks.donor_block(vehicle.vehicle_id, vehicle.trip_id) or checks.peak_block(vehicle.vehicle_id)
+        return CommandAvailability(
+            vehicle_id=vehicle.vehicle_id, hold_stop_id=hold_stop if not hold_reason else None,
+            hold_reason=hold_reason, transfer_reason=transfer_reason,
+            return_reason=self.return_block(vehicle) if vehicle.origin_route_id is not None else None,
+        )
 
-    def line_states(self) -> list[LineState]:
-        return [
-            LineState(route_id=route_id, active_vehicle_count=simulation.active_count(),
-                      target_headway_seconds=cycle * 60 / deployed if (deployed := simulation.deployed_count()) else None,
-                      measured_headway_seconds=simulation.measured_headway())
-            for route_id, (simulation, _, cycle) in self.lines.items()
-        ]
+    def line_states(self, source: Line | None, receiving: Line | None) -> list[LineState]:
+        states = []
+        for route_id, (simulation, _, cycle) in self.lines.items():
+            deployed = simulation.deployed_count()
+            state = LineState(route_id=route_id, active_vehicle_count=simulation.active_count(),
+                              target_headway_seconds=cycle * 60 / deployed if deployed else None,
+                              measured_headway_seconds=simulation.measured_headway())
+            line = source if route_id == self.route_id else receiving
+            if line is not None:
+                state.max_load_ratio = line.priority.max_load_ratio
+                state.priority_score = line.priority.score
+                if line is source:
+                    state.donor_protected_reason = self.donor_protection(line, receiving)
+            states.append(state)
+        return states
+
+    def donor_protection(self, source: Line, receiving: Line | None) -> str | None:
+        if self.transfer and source.deployed <= self.transfer.minimum_source_vehicles:
+            minimum = self.transfer.minimum_source_vehicles
+            return f"Защита донора: на исходной линии должно остаться не менее {minimum} автобусов."
+        reason = donor_limits(source, self.max_donor_headway, self.max_donor_load)
+        if reason is None and has_capacity_risk(self.simulation):
+            reason = "Защита донора: на исходной линии зафиксирован риск нехватки мест (CAPACITY_RISK)."
+        return priority_block(source, receiving) if reason is None and receiving is not None else reason
 
     def snapshot(self) -> Snapshot:
         estimator = self.observations.estimator
         now = timestamp(self.simulation.second)
         vehicles = self.vehicles()
+        source = self.observed_line(self.route_id, vehicles) if self.smart_transfer else None
+        checks = self.transfer_checks(source) if source is not None else None
+        alerts = estimator.capacity_alerts(now)
+        receiving = None
+        if self.smart_transfer and self.transfer and self.transfer.destination_route_id in self.lines:
+            target = self.transfer.destination_route_id
+            receiving = self.observed_line(target, vehicles)
+            alerts.extend(self.lines[target][1].estimator.capacity_alerts(now))
         measurements = [row for _, observations, _ in self.lines.values() for row in observations.measurements]
         measurements.sort(key=lambda row: row.arrival_at)
         deployed = self.simulation.deployed_count()
         return Snapshot(
             run_id=self.record.id, sequence=self.observations.sequence, status=self.record.status,
             simulation_time=now, vehicles=vehicles,
-            measurements=measurements, estimates=estimator.demand(now), alerts=estimator.capacity_alerts(now),
+            measurements=measurements, estimates=estimator.demand(now), alerts=alerts,
             data_quality=estimator.quality(vehicles, now),
             road_delays=[delay for simulation, _, _ in self.lines.values() for delay in simulation.road_delays()],
             route_id=self.route_id,
@@ -202,8 +321,8 @@ class _LiveRun:
             available_reserve_count=len(self.simulation.ready_reserves()) if self.record.status not in TERMINAL else 0,
             driver_holds=self.dispatch.driver_holds(vehicles) if self.record.status not in TERMINAL else [],
             driver_commands=self.dispatch.driver_commands(),
-            lines=self.line_states() if self.transfer else [],
-            command_availability=[self.command_availability(vehicle) for vehicle in vehicles]
+            lines=self.line_states(source, receiving) if self.transfer else [],
+            command_availability=[self.command_availability(vehicle, checks) for vehicle in vehicles]
             if self.transfer else [],
             transfer_stop_id=self.transfer_stop,
             transfer_destination_route_id=self.transfer.destination_route_id if self.transfer else None,
@@ -247,28 +366,46 @@ class _LiveRun:
             return previous, False
         if self.transfer is None:
             raise HTTPException(409, "Ручные команды доступны в сценарии двух линий.")
-        vehicle = next((item for item in self.vehicles() if item.vehicle_id == body.vehicle_id), None)
+        vehicles = self.vehicles()
+        vehicle = next((item for item in vehicles if item.vehicle_id == body.vehicle_id), None)
         if vehicle is None or vehicle.trip_id != body.trip_id:
             raise HTTPException(409, "Выбранный автобус больше не выполняет указанный рейс.")
-        availability = self.command_availability(vehicle)
         holding = body.kind == "HOLD"
+        returning = body.kind == "RETURN_TRANSFER"
+        checks = self.transfer_checks(self.observed_line(self.route_id, vehicles)) if self.smart_transfer else None
+        availability = self.command_availability(vehicle, checks)
         expected_stop = availability.hold_stop_id if holding else self.transfer_stop
-        reason = availability.hold_reason if holding else availability.transfer_reason
+        reason = (
+            availability.hold_reason if holding
+            else self.return_block(vehicle) if returning
+            else availability.transfer_reason
+        )
         if reason or expected_stop != body.stop_id:
             raise HTTPException(409, reason or "Остановка команды изменилась. Проверьте текущий рейс.")
         route_id = vehicle.route_id or self.route_id
         simulation = self.lines[route_id][0]
-        target_id = None if holding else self.transfer.destination_route_id
+        target_id = None if holding else (vehicle.origin_route_id if returning else self.transfer.destination_route_id)
         command = Command(body.kind, body.vehicle_id, body.stop_id, body.trip_id, 60 if holding else 0,
                           route_id, target_id)
+        recommendation_kind: Literal["HOLD", "TRANSFER"] = "HOLD" if holding else "TRANSFER"
         option = Option(Recommendation(
-            id=recommendation_id, run_id=self.record.id, kind=body.kind, status="available",
+            id=recommendation_id, run_id=self.record.id,
+            kind=recommendation_kind, status="available",
             reason=f"Автобус {body.vehicle_id}", evidence_ids=[], constraints=[],
             calculation_version="dispatch-v1", expires_at=timestamp(second) + timedelta(minutes=5),
         ), command)
         self.dispatch.register(second, option)
         if target_id is None:
-            schedule = partial(simulation.schedule_command, complete_hold=True)
+            schedule: Callable[[Command, Callable[[int, bool], None]], bool] = partial(
+                simulation.schedule_command, complete_hold=True,
+            )
+        elif returning:
+            origin, _, _ = self.lines[target_id]
+
+            def schedule_return(item: Command, result: Callable[[int, bool], None]) -> bool:
+                return simulation.schedule_return_transfer(item.vehicle_id, origin, result)
+
+            schedule = schedule_return
         else:
             destination, _, _ = self.lines[target_id]
             schedule = partial(simulation.schedule_transfer, destination=destination,
@@ -287,7 +424,7 @@ class _LiveRun:
         if action:
             body = DecisionCreate(recommendation_id=action.id, choice="accept", actor=actor, reason=reason)
             try:
-                decision = self.dispatch.decide(second, f"{actor}:{second}", body, self.simulation.schedule_command)
+                decision = self.dispatch.decide(second, f"{actor}:{second}", body, self.schedule)
                 decision_id = decision.id
             except HTTPException as exc:
                 if exc.status_code != 409:
@@ -309,7 +446,7 @@ class _LiveRun:
 
     def decide(self, key: str, body: DecisionCreate) -> Decision:
         self.recommendations()
-        return self.dispatch.decide(self.simulation.second, key, body, self.simulation.schedule_command)
+        return self.dispatch.decide(self.simulation.second, key, body, self.schedule)
 
     @classmethod
     def restore(cls, record: RunRecord) -> "_LiveRun":

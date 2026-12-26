@@ -15,6 +15,7 @@ export function DispatcherCommands({ api, snapshot, vehicle, selectVehicle, stop
   const transferStop = snapshot.transfer_stop_id
   const target = snapshot.transfer_destination_route_id
   const vehicleId = vehicle?.vehicle_id
+  const origin = vehicle?.origin_route_id
   const selected = vehicle?.trip_id && online && !busy
   const sharedBlock = availability?.hold_reason && availability.hold_reason === availability.transfer_reason
     ? availability.hold_reason : undefined
@@ -22,6 +23,8 @@ export function DispatcherCommands({ api, snapshot, vehicle, selectVehicle, stop
   const holdReason = availability?.hold_reason ?? (!holdStop ? noBus : null)
   const transferReason = !transferStop ? 'В сценарии нет согласованной точки перехода.'
     : availability?.transfer_reason ?? (!vehicle?.trip_id ? noBus : null)
+  const returnReason = sharedBlock ?? (!transferStop ? 'В сценарии нет согласованной точки перехода.'
+    : availability?.return_reason ?? (!vehicle?.trip_id ? noBus : null))
 
   async function assign() {
     if (!vehicleId || !online || sending.current) return
@@ -80,6 +83,11 @@ export function DispatcherCommands({ api, snapshot, vehicle, selectVehicle, stop
         <button type="button" className="button secondary" aria-describedby={sharedBlock ? 'shared-command-detail' : transferReason ? 'transfer-command-detail' : undefined}
           disabled={!selected || Boolean(transferReason)} onClick={() => void send('TRANSFER', transferStop)}>Отправить перевод</button>
       </div>
+      {origin && <div>
+        <p id="return-command-detail">{returnReason ?? (transferStop && `${stopName(transferStop)} → линия ${lineName(origin)}`)}</p>
+        <button type="button" className="button secondary" aria-describedby="return-command-detail"
+          disabled={!selected || Boolean(returnReason)} onClick={() => void send('RETURN_TRANSFER', transferStop)}>Вернуть на исходную линию</button>
+      </div>}
     </div>}
     {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
   </section>

@@ -7,7 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, StringConstraint
 Mode = Literal["door", "fare_complete", "fare_partial", "sensor_failure"]
 
 DomainId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)]
-SCENARIO_ONLY = {"version", "status", "route_id", "reserve_constraints", "transfer"}
+SCENARIO_ONLY = {
+    "version", "status", "route_id", "reserve_constraints", "transfer",
+    "peak_end_second", "cabin_wave_drop_ratio",
+}
 
 
 class ReserveVehicleConfig(BaseModel):
@@ -37,6 +40,11 @@ class TransferConfig(BaseModel):
     destination_vehicles: PositiveInt
     destination_cycle_minutes: PositiveInt
     destination_demand: PositiveInt
+    max_donor_headway_seconds: PositiveInt | None = None
+    max_donor_load_ratio: float | None = Field(default=None, gt=0, le=1, allow_inf_nan=False)
+    return_after_normal_trips: PositiveInt | None = None
+    return_on_donor_overload: bool | None = None
+    destination_reserve_vehicles: int | None = Field(default=None, ge=0)
 
 
 class ScenarioConfig(BaseModel):
@@ -59,6 +67,8 @@ class ScenarioConfig(BaseModel):
     fare_miss_rate: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
     reserve_constraints: ReserveConstraints | None = None
     transfer: TransferConfig | None = None
+    peak_end_second: int | None = Field(default=None, ge=1, le=7200)
+    cabin_wave_drop_ratio: float | None = Field(default=None, gt=0, le=1, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_rate(self) -> "ScenarioConfig":

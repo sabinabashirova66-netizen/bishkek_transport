@@ -113,7 +113,7 @@ final class Dispatch {
         for (var entry : decisions.sequencedValues().reversed()) {
             var decision = entry.current();
             Command command = options.get(decision.get("recommendation_id")).command();
-            if (command == null || !Set.of("HOLD", "TRANSFER").contains(command.kind())
+            if (command == null || !Set.of("HOLD", "TRANSFER", "RETURN_TRANSFER").contains(command.kind())
                     || "not_applicable".equals(decision.get("execution_status"))
                     || ((String) decision.get("actor")).startsWith("policy:")) continue;
             result.add(obj("id", decision.get("id"), "kind", command.kind(), "vehicle_id", command.vehicle(),
@@ -122,6 +122,17 @@ final class Dispatch {
                     "acknowledged_at", acknowledged.get(decision.get("id")), "execution_status", decision.get("execution_status")));
         }
         return result;
+    }
+
+    String originRoute(String vehicle, String currentRoute) {
+        for (var entry : decisions.sequencedValues().reversed()) {
+            var decision = entry.current();
+            if (!"applied".equals(decision.get("execution_status"))) continue;
+            Command command = options.get(decision.get("recommendation_id")).command();
+            if (command != null && vehicle.equals(command.vehicle()) && currentRoute.equals(command.destination())
+                    && "TRANSFER".equals(command.kind())) return command.source();
+        }
+        return null;
     }
 
     List<Map<String, Object>> holds(List<Map<String, Object>> vehicles) {

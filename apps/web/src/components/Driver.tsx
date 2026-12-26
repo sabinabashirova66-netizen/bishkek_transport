@@ -95,15 +95,26 @@ function DriverTrip({ api, view, network, offline, connection, refresh }: {
   }, [])
   const vehicle = view.vehicle
   const tripNumber = /-trip-(\d+)$/.exec(vehicle?.trip_id ?? '')?.[1]
-  const route = (id?: string | null) => network?.routes.find((item) => item.id === id)?.name ?? '—'
+  const route = (id?: string | null) => network?.routes.find((item) => item.id === id)?.name ?? id ?? '—'
   const stop = (id?: string | null) => network?.stops.find((item) => item.id === id)?.name ?? '—'
   const terminal = view.status === 'completed' || view.status === 'failed'
   const command = view.commands.find((item) => item.execution_status === 'pending')
     ?? view.commands.find((item) => !item.acknowledged_at)
   const received = (item: DriverCommand) => Boolean(item.acknowledged_at || confirmed.includes(item.id))
-  const details = (item: DriverCommand) => item.kind === 'HOLD'
-    ? `${stop(item.stop_id)} · дополнительная пауза ${item.seconds} с`
-    : `${stop(item.stop_id)} · переход на ${route(item.destination_route_id)} после завершения рейса`
+  const commandTitle = (item: DriverCommand) => {
+    switch (item.kind) {
+      case 'HOLD': return 'Удержание'
+      case 'TRANSFER': return 'Перевод на другую линию'
+      case 'RETURN_TRANSFER': return `Возврат на исходную линию ${route(item.destination_route_id)}`
+    }
+  }
+  const details = (item: DriverCommand) => {
+    switch (item.kind) {
+      case 'HOLD': return `${stop(item.stop_id)} · дополнительная пауза ${item.seconds} с`
+      case 'TRANSFER': return `${stop(item.stop_id)} · переход на ${route(item.destination_route_id)} после завершения рейса`
+      case 'RETURN_TRANSFER': return `${stop(item.stop_id)} · точка возврата`
+    }
+  }
   const nearestStop = vehicle?.stopped_at_id ?? vehicle?.next_stop_id
   const departure = !terminal ? vehicle?.departure_seconds : undefined
   const activeHold = !terminal && command?.kind === 'HOLD' && command.execution_status === 'pending'
@@ -145,7 +156,7 @@ function DriverTrip({ api, view, network, offline, connection, refresh }: {
       <div className="driver-instruction" data-hold={activeHold}>
         <div>
           <p className="driver-label">{command ? 'Команда диспетчера' : 'Сейчас'}</p>
-          <h2>{command ? (command.kind === 'HOLD' ? 'Удержание' : 'Перевод на другую линию')
+          <h2>{command ? commandTitle(command)
             : terminal ? 'Прогон завершён' : vehicle?.trip_id ? 'Следуйте по маршруту' : 'Ожидайте отправления'}</h2>
           {command && <p className="driver-command-detail">{details(command)}</p>}
         </div>
@@ -169,7 +180,8 @@ function DriverTrip({ api, view, network, offline, connection, refresh }: {
     {history.length > 0 && <details className="driver-history">
       <summary>История команд</summary>
       {history.map((item) => <article key={item.id}>
-        <strong>{details(item)}</strong>
+        {item.kind === 'RETURN_TRANSFER' && <strong>{commandTitle(item)}</strong>}
+        <div>{details(item)}</div>
         {showStatus(item)}
         {!received(item) && <button type="button" className="driver-secondary" disabled={offline || busy}
           onClick={() => void confirm(item)}>Подтвердить получение</button>}

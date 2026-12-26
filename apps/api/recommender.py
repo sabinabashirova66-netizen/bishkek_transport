@@ -1,14 +1,19 @@
 """Evaluate alternatives using public aggregate observations and fleet readiness."""
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from math import ceil
 from statistics import mean, median, pvariance
 from typing import Literal
 
-from apps.api.estimator import SegmentLoad, window_start
-from apps.api.schemas import Confidence, DataValue, Forecast, Recommendation, StopMeasurement, ValueStatus, VehicleState
+from apps.api.cabin_wave import is_transient_wave_measurements
+from apps.api.estimator import START, SegmentLoad, window_start
+from apps.api.peak_eta import arrives_before_peak_end, eta_to_stop_seconds_from_data
+from apps.api.schemas import (
+    Confidence, DataValue, Forecast, Recommendation, RoadDelay, StopMeasurement, ValueStatus, VehicleState,
+)
 
 CALCULATION_VERSION = "a4-v1"
 TTL = timedelta(minutes=5)
@@ -26,6 +31,9 @@ class OperatingLimits:
     hold_stops: frozenset[str] = frozenset()
     # Explicitly approved intermediate stops, with confirmed return time in seconds.
     turnbacks: tuple[tuple[str, int], ...] = ()
+    peak_end_second: int | None = None
+    cabin_wave_drop_ratio: float | None = None
+    leg_seconds: int | None = None
 
 
 @dataclass(frozen=True)
@@ -39,7 +47,7 @@ class Fleet:
 
 @dataclass(frozen=True)
 class Command:
-    kind: Literal["HOLD", "DISPATCH_RESERVE", "SHORT_TURN", "TRANSFER"]
+    kind: Literal["HOLD", "DISPATCH_RESERVE", "SHORT_TURN", "TRANSFER", "RETURN_TRANSFER"]
     vehicle_id: str
     stop_id: str | None = None
     trip_id: str | None = None
@@ -65,6 +73,7 @@ def estimate(value: float | None, unit: str, source: str, *, censored: bool = Fa
 def recommend(
     run_id: str, now: datetime, limits: OperatingLimits, fleet: Fleet,
     measurements: list[StopMeasurement], profiles: list[SegmentLoad],
+    *, road_delays: Sequence[RoadDelay] = (),
 ) -> list[Option]:
     groups: dict[str, list[StopMeasurement]] = defaultdict(list)
     for item in measurements:
@@ -207,13 +216,34 @@ def recommend(
     ))
     reserve = fleet.ready[0] if fleet.ready else None
     new_interval = limits.cycle_minutes / (fleet.deployed + 1)
+    reserve_reason = (
+        (fleet.reserve_unavailable_reason or "Нет готовой резервной машины.") if not reserve else
+        "Для пробного выпуска нужен повторный риск нехватки мест." if not sustained else None
+    )
+    if reserve_reason is None and all(
+        is_transient_wave_measurements(
+            limits.stops, limits.capacity, now, limits.cabin_wave_drop_ratio, measurements, stop,
+        )
+        for stop in sustained
+    ):
+        reserve_reason = "Волна салона: ожидается массовая высадка на следующей остановке без перегруза до неё."
+    if reserve_reason is None and limits.peak_end_second is not None:
+        legs = max(1, len(limits.stops) - 1)
+        leg_seconds = (
+            limits.leg_seconds if limits.leg_seconds is not None
+            else max(1, (limits.cycle_minutes * 60) // (2 * legs))
+        )
+        focus_index = limits.stops.index(focus) if focus in limits.stops else 0
+        eta_seconds = eta_to_stop_seconds_from_data(limits.stops, leg_seconds, road_delays, measurements, 0, focus_index)
+        now_second = int((now - START).total_seconds())
+        if not arrives_before_peak_end(now_second, eta_seconds, limits.peak_end_second):
+            reserve_reason = "Резервный автобус не успеет доехать до проблемного участка до спада пика."
     options.append(option(
         "DISPATCH_RESERVE", risk, ["Занимает одну машину до конца прогона. Действующие рейсы сохраняются.",
                                   "При равномерном выпуске риск может снизиться; фактические интервалы зависят от выпуска."],
         interval=new_interval, ratio=min(1.0, demand * new_interval / (60 * limits.capacity)) if demand is not None else None,
-        unavailable=(fleet.reserve_unavailable_reason or "Нет готовой резервной машины.") if not reserve else
-        "Для пробного выпуска нужен повторный риск нехватки мест." if not sustained else None,
-        command=Command("DISPATCH_RESERVE", reserve) if reserve and sustained else None,
+        unavailable=reserve_reason,
+        command=Command("DISPATCH_RESERVE", reserve) if reserve and reserve_reason is None else None,
     ))
     plan_interval = limits.cycle_minutes / max(fleet.deployed, required) if required else None
     options.append(option(

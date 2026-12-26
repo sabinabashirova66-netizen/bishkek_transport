@@ -50,1208 +50,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
-  /api/v1/scenarios:
-    get:
-      tags:
-      - scenarios
-      summary: Scenarios
-      operationId: scenarios_api_v1_scenarios_get
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ScenarioCatalog'
-        '422':
-          description: Ошибка проверки запроса
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-  /api/v1/runs:
-    get:
-      tags:
-      - runs
-      summary: List Runs
-      operationId: list_runs_api_v1_runs_get
-      parameters:
-      - name: scenario_id
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Scenario Id
-      - name: status
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - $ref: '#/components/schemas/RunStatus'
-          - type: 'null'
-          title: Status
-      - name: run_mode
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - enum:
-            - manual
-            - automatic
-            type: string
-          - type: 'null'
-          title: Run Mode
-      - name: after
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: After
-      - name: limit
-        in: query
-        required: false
-        schema:
-          type: integer
-          maximum: 100
-          minimum: 1
-          default: 20
-          title: Limit
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RunPage'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-    post:
-      tags:
-      - runs
-      summary: Create Run
-      operationId: create_run_api_v1_runs_post
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RunCreate'
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Run'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}:
-    get:
-      tags:
-      - runs
-      summary: Read Run
-      operationId: read_run_api_v1_runs__run_id__get
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Run'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/demand-estimates:
-    get:
-      tags:
-      - runs
-      summary: Demand Estimates
-      operationId: demand_estimates_api_v1_runs__run_id__demand_estimates_get
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/DemandEstimate'
-                title: Response Demand Estimates Api V1 Runs  Run Id  Demand Estimates Get
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/experiment-groups:
-    post:
-      tags:
-      - experiments
-      summary: Start Experiment
-      operationId: start_experiment_api_v1_experiment_groups_post
-      parameters:
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          title: Idempotency-Key
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ExperimentCreate'
-      responses:
-        '202':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ExperimentGroup'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/experiment-groups/{group_id}:
-    get:
-      tags:
-      - experiments
-      summary: Read Experiment
-      operationId: read_experiment_api_v1_experiment_groups__group_id__get
-      parameters:
-      - name: group_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Group Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ExperimentGroup'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/experiment-groups/{group_id}/resume:
-    post:
-      tags:
-      - experiments
-      summary: Resume Experiment
-      operationId: resume_experiment_api_v1_experiment_groups__group_id__resume_post
-      parameters:
-      - name: group_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Group Id
-      responses:
-        '202':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ExperimentGroup'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/advance:
-    post:
-      tags:
-      - runs
-      summary: Advance
-      operationId: advance_api_v1_runs__run_id__advance_post
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AdvanceRequest'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Snapshot'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/control:
-    post:
-      tags:
-      - runs
-      summary: Control
-      operationId: control_api_v1_runs__run_id__control_post
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ControlRequest'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Run'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/snapshot:
-    get:
-      tags:
-      - runs
-      summary: Snapshot
-      operationId: snapshot_api_v1_runs__run_id__snapshot_get
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Snapshot'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/stream:
-    get:
-      tags:
-      - runs
-      summary: Stream
-      operationId: stream_api_v1_runs__run_id__stream_get
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      - name: Last-Event-ID
-        in: header
-        required: false
-        schema:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Last-Event-Id
-      responses:
-        '200':
-          description: 'SSE: id=sequence, event=run_event, data=RunEvent JSON. Last-Event-ID resumes after the given sequence.'
-          content:
-            text/event-stream:
-              schema:
-                type: string
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/recommendations:
-    get:
-      tags:
-      - recommendations
-      summary: Recommendations
-      operationId: recommendations_api_v1_runs__run_id__recommendations_get
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RecommendationList'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/decisions:
-    post:
-      tags:
-      - decisions
-      summary: Decision
-      operationId: decision_api_v1_runs__run_id__decisions_post
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          title: Idempotency-Key
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DecisionCreate'
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Decision'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/driver-commands:
-    post:
-      tags:
-      - decisions
-      summary: Send Driver Command
-      operationId: send_driver_command_api_v1_runs__run_id__driver_commands_post
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DriverCommandCreate'
-      responses:
-        '201':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Decision'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/driver-commands/{decision_id}/receipt/{vehicle_id}:
-    put:
-      tags:
-      - decisions
-      summary: Acknowledge Driver Command
-      operationId: acknowledge_driver_command_api_v1_runs__run_id__driver_commands__decision_id__receipt__vehicle_id__put
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      - name: decision_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Decision Id
-      - name: vehicle_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Vehicle Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DriverCommand'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/events:
-    get:
-      tags:
-      - runs
-      summary: Events
-      operationId: events_api_v1_runs__run_id__events_get
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      - name: after
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 0
-          default: 0
-          title: After
-      - name: limit
-        in: query
-        required: false
-        schema:
-          type: integer
-          maximum: 500
-          minimum: 1
-          default: 100
-          title: Limit
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EventPage'
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/experiment-groups/{group_id}/export:
-    get:
-      tags:
-      - experiments
-      summary: Export Experiment
-      operationId: export_experiment_api_v1_experiment_groups__group_id__export_get
-      parameters:
-      - name: group_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Group Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Comparison'
-          headers:
-            Content-Disposition:
-              description: 'Имя JSON-файла для скачивания: attachment; filename="comparison-{id}.json"'
-              schema:
-                type: string
-              required: true
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/runs/{run_id}/metrics:
-    get:
-      tags:
-      - runs
-      summary: Metrics
-      operationId: metrics_api_v1_runs__run_id__metrics_get
-      parameters:
-      - name: run_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Run Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RunMetrics'
-          headers:
-            Content-Disposition:
-              description: 'Имя JSON-файла для скачивания: attachment; filename="run-{run_id}.json"'
-              schema:
-                type: string
-              required: true
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unprocessable Entity
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Not Found
-        '409':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Conflict
-        '401':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Unauthorized
-        '403':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-          description: Forbidden
-      security:
-      - APIKeyCookie: []
-  /api/v1/comparisons:
-    post:
-      tags:
-      - comparisons
-      summary: Comparison
-      operationId: comparison_api_v1_comparisons_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ComparisonCreate'
-        required: true
-      responses:
-        '201':
-          description: Successful Response
-          headers:
-            Content-Disposition:
-              description: 'Имя JSON-файла для скачивания: attachment; filename="comparison-{id}.json"'
-              required: true
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Comparison'
-        '422':
-          description: Unprocessable Entity
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '501':
-          description: Операция появится в A1–A5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '409':
-          description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-      security:
-      - APIKeyCookie: []
   /api/v1/session:
     get:
       tags:
@@ -1356,6 +154,95 @@ paths:
                 $ref: '#/components/schemas/ApiError'
       security:
       - APIKeyCookie: []
+  /api/v1/scenarios:
+    get:
+      tags:
+      - scenarios
+      summary: Scenarios
+      operationId: scenarios_api_v1_scenarios_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScenarioCatalog'
+        '422':
+          description: Ошибка проверки запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/runs/{run_id}/driver-commands/{decision_id}/receipt/{vehicle_id}:
+    put:
+      tags:
+      - decisions
+      summary: Acknowledge Driver Command
+      operationId: acknowledge_driver_command_api_v1_runs__run_id__driver_commands__decision_id__receipt__vehicle_id__put
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: decision_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Decision Id
+      - name: vehicle_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Vehicle Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverCommand'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
   /api/v1/driver-assignments/{vehicle_id}:
     put:
       tags:
@@ -1410,6 +297,1119 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
           description: Conflict
+  /api/v1/runs:
+    get:
+      tags:
+      - runs
+      summary: List Runs
+      operationId: list_runs_api_v1_runs_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: scenario_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Scenario Id
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/RunStatus'
+          - type: 'null'
+          title: Status
+      - name: run_mode
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - manual
+            - automatic
+            type: string
+          - type: 'null'
+          title: Run Mode
+      - name: after
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: After
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunPage'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+    post:
+      tags:
+      - runs
+      summary: Create Run
+      operationId: create_run_api_v1_runs_post
+      security:
+      - APIKeyCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}:
+    get:
+      tags:
+      - runs
+      summary: Read Run
+      operationId: read_run_api_v1_runs__run_id__get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/demand-estimates:
+    get:
+      tags:
+      - runs
+      summary: Demand Estimates
+      operationId: demand_estimates_api_v1_runs__run_id__demand_estimates_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DemandEstimate'
+                title: Response Demand Estimates Api V1 Runs  Run Id  Demand Estimates Get
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/experiment-groups:
+    post:
+      tags:
+      - experiments
+      summary: Start Experiment
+      operationId: start_experiment_api_v1_experiment_groups_post
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentCreate'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentGroup'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/experiment-groups/{group_id}:
+    get:
+      tags:
+      - experiments
+      summary: Read Experiment
+      operationId: read_experiment_api_v1_experiment_groups__group_id__get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: group_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Group Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentGroup'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/experiment-groups/{group_id}/resume:
+    post:
+      tags:
+      - experiments
+      summary: Resume Experiment
+      operationId: resume_experiment_api_v1_experiment_groups__group_id__resume_post
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: group_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Group Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentGroup'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/advance:
+    post:
+      tags:
+      - runs
+      summary: Advance
+      operationId: advance_api_v1_runs__run_id__advance_post
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdvanceRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/control:
+    post:
+      tags:
+      - runs
+      summary: Control
+      operationId: control_api_v1_runs__run_id__control_post
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/snapshot:
+    get:
+      tags:
+      - runs
+      summary: Snapshot
+      operationId: snapshot_api_v1_runs__run_id__snapshot_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/stream:
+    get:
+      tags:
+      - runs
+      summary: Stream
+      operationId: stream_api_v1_runs__run_id__stream_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: Last-Event-ID
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Last-Event-Id
+      responses:
+        '200':
+          description: 'SSE: id=sequence, event=run_event, data=RunEvent JSON. Last-Event-ID resumes after the given sequence.'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/recommendations:
+    get:
+      tags:
+      - recommendations
+      summary: Recommendations
+      operationId: recommendations_api_v1_runs__run_id__recommendations_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationList'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/decisions:
+    post:
+      tags:
+      - decisions
+      summary: Decision
+      operationId: decision_api_v1_runs__run_id__decisions_post
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/driver-commands:
+    post:
+      tags:
+      - decisions
+      summary: Send Driver Command
+      operationId: send_driver_command_api_v1_runs__run_id__driver_commands_post
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverCommandCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/events:
+    get:
+      tags:
+      - runs
+      summary: Events
+      operationId: events_api_v1_runs__run_id__events_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: After
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/experiment-groups/{group_id}/export:
+    get:
+      tags:
+      - experiments
+      summary: Export Experiment
+      operationId: export_experiment_api_v1_experiment_groups__group_id__export_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: group_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Group Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comparison'
+          headers:
+            Content-Disposition:
+              description: 'Имя JSON-файла для скачивания: attachment; filename="comparison-{id}.json"'
+              schema:
+                type: string
+              required: true
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/runs/{run_id}/metrics:
+    get:
+      tags:
+      - runs
+      summary: Metrics
+      operationId: metrics_api_v1_runs__run_id__metrics_get
+      security:
+      - APIKeyCookie: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunMetrics'
+          headers:
+            Content-Disposition:
+              description: 'Имя JSON-файла для скачивания: attachment; filename="run-{run_id}.json"'
+              schema:
+                type: string
+              required: true
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unprocessable Entity
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Forbidden
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          description: Conflict
+  /api/v1/comparisons:
+    post:
+      tags:
+      - comparisons
+      summary: Comparison
+      operationId: comparison_api_v1_comparisons_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComparisonCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          headers:
+            Content-Disposition:
+              description: 'Имя JSON-файла для скачивания: attachment; filename="comparison-{id}.json"'
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comparison'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '501':
+          description: Операция появится в A1–A5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      security:
+      - APIKeyCookie: []
 components:
   schemas:
     AdvanceRequest:
@@ -1481,6 +1481,17 @@ components:
       - code
       - message
       title: ApiError
+    AssignmentRequest:
+      properties:
+        run_id:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Run Id
+      type: object
+      required:
+      - run_id
+      title: AssignmentRequest
     CatalogRun:
       properties:
         id:
@@ -1548,6 +1559,11 @@ components:
           - type: string
           - type: 'null'
           title: Transfer Reason
+        return_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Return Reason
       type: object
       required:
       - vehicle_id
@@ -1635,6 +1651,21 @@ components:
       required:
       - action
       title: ControlRequest
+    Credentials:
+      properties:
+        username:
+          type: string
+          maxLength: 32
+          title: Username
+        password:
+          type: string
+          maxLength: 256
+          title: Password
+      type: object
+      required:
+      - username
+      - password
+      title: Credentials
     DataValue:
       properties:
         value:
@@ -1794,6 +1825,7 @@ components:
           enum:
           - HOLD
           - TRANSFER
+          - RETURN_TRANSFER
           title: Kind
         vehicle_id:
           type: string
@@ -1856,6 +1888,7 @@ components:
           enum:
           - HOLD
           - TRANSFER
+          - RETURN_TRANSFER
           title: Kind
         vehicle_id:
           type: string
@@ -1901,6 +1934,43 @@ components:
       - stop_id
       - seconds
       title: DriverHold
+    DriverView:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        run_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Run Id
+        status:
+          anyOf:
+          - $ref: '#/components/schemas/RunStatus'
+          - type: 'null'
+        route_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Route Id
+        vehicle:
+          anyOf:
+          - $ref: '#/components/schemas/VehicleState'
+          - type: 'null'
+        peers:
+          items:
+            $ref: '#/components/schemas/PeerPosition'
+          type: array
+          title: Peers
+        commands:
+          items:
+            $ref: '#/components/schemas/DriverCommand'
+          type: array
+          title: Commands
+      type: object
+      required:
+      - vehicle_id
+      title: DriverView
     EventPage:
       properties:
         items:
@@ -2063,6 +2133,14 @@ components:
           anyOf:
           - $ref: '#/components/schemas/DataValue'
           - type: 'null'
+        source_headway_minutes:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
+        destination_headway_minutes:
+          anyOf:
+          - $ref: '#/components/schemas/DataValue'
+          - type: 'null'
       type: object
       title: Forecast
     Health:
@@ -2084,6 +2162,22 @@ components:
       - status
       - database
       title: Health
+    Identity:
+      properties:
+        username:
+          type: string
+          title: Username
+        role:
+          type: string
+          enum:
+          - dispatcher
+          - driver
+          title: Role
+      type: object
+      required:
+      - username
+      - role
+      title: Identity
     LineState:
       properties:
         route_id:
@@ -2102,6 +2196,21 @@ components:
           - type: integer
           - type: 'null'
           title: Measured Headway Seconds
+        max_load_ratio:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Max Load Ratio
+        priority_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Priority Score
+        donor_protected_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Donor Protected Reason
       type: object
       required:
       - route_id
@@ -2192,6 +2301,21 @@ components:
       - primary_source
       - coverage
       title: Observation
+    PeerPosition:
+      properties:
+        vehicle_id:
+          type: string
+          title: Vehicle Id
+        position:
+          $ref: '#/components/schemas/Position'
+        position_quality:
+          $ref: '#/components/schemas/Confidence'
+      type: object
+      required:
+      - vehicle_id
+      - position
+      - position_quality
+      title: PeerPosition
     Policy:
       type: string
       enum:
@@ -2885,6 +3009,20 @@ components:
           anyOf:
           - $ref: '#/components/schemas/TransferConfig'
           - type: 'null'
+        peak_end_second:
+          anyOf:
+          - type: integer
+            maximum: 7200.0
+            minimum: 1.0
+          - type: 'null'
+          title: Peak End Second
+        cabin_wave_drop_ratio:
+          anyOf:
+          - type: number
+            maximum: 1.0
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Cabin Wave Drop Ratio
       additionalProperties: false
       type: object
       required:
@@ -3097,6 +3235,36 @@ components:
           type: integer
           exclusiveMinimum: 0.0
           title: Destination Demand
+        max_donor_headway_seconds:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Max Donor Headway Seconds
+        max_donor_load_ratio:
+          anyOf:
+          - type: number
+            maximum: 1.0
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Max Donor Load Ratio
+        return_after_normal_trips:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Return After Normal Trips
+        return_on_donor_overload:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Return On Donor Overload
+        destination_reserve_vehicles:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Destination Reserve Vehicles
       additionalProperties: false
       type: object
       required:
@@ -3145,6 +3313,12 @@ components:
           - type: string
           - type: 'null'
           title: Stopped At Id
+        departure_seconds:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Departure Seconds
         hold_departure_seconds:
           anyOf:
           - type: integer
@@ -3156,12 +3330,11 @@ components:
           - type: string
           - type: 'null'
           title: Route Id
-        departure_seconds:
+        origin_route_id:
           anyOf:
-          - type: integer
-            exclusiveMinimum: 0.0
+          - type: string
           - type: 'null'
-          title: Departure Seconds
+          title: Origin Route Id
       type: object
       required:
       - vehicle_id
@@ -3169,100 +3342,6 @@ components:
       - load
       - capacity
       title: VehicleState
-    AssignmentRequest:
-      properties:
-        run_id:
-          type: string
-          maxLength: 80
-          minLength: 1
-          title: Run Id
-      type: object
-      required:
-      - run_id
-      title: AssignmentRequest
-    Credentials:
-      properties:
-        username:
-          type: string
-          maxLength: 32
-          title: Username
-        password:
-          type: string
-          maxLength: 256
-          title: Password
-      type: object
-      required:
-      - username
-      - password
-      title: Credentials
-    DriverView:
-      properties:
-        vehicle_id:
-          type: string
-          title: Vehicle Id
-        run_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Run Id
-        status:
-          anyOf:
-          - $ref: '#/components/schemas/RunStatus'
-          - type: 'null'
-        route_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Route Id
-        vehicle:
-          anyOf:
-          - $ref: '#/components/schemas/VehicleState'
-          - type: 'null'
-        peers:
-          items:
-            $ref: '#/components/schemas/PeerPosition'
-          type: array
-          title: Peers
-        commands:
-          items:
-            $ref: '#/components/schemas/DriverCommand'
-          type: array
-          title: Commands
-      type: object
-      required:
-      - vehicle_id
-      title: DriverView
-    Identity:
-      properties:
-        username:
-          type: string
-          title: Username
-        role:
-          type: string
-          enum:
-          - dispatcher
-          - driver
-          title: Role
-      type: object
-      required:
-      - username
-      - role
-      title: Identity
-    PeerPosition:
-      properties:
-        vehicle_id:
-          type: string
-          title: Vehicle Id
-        position:
-          $ref: '#/components/schemas/Position'
-        position_quality:
-          $ref: '#/components/schemas/Confidence'
-      type: object
-      required:
-      - vehicle_id
-      - position
-      - position_quality
-      title: PeerPosition
   securitySchemes:
     APIKeyCookie:
       type: apiKey

@@ -19,6 +19,7 @@ final class LiveRun {
     final List<Map<String, Object>> operations = new ArrayList<>();
     final Map<String, Object> transfer;
     final String transferStop;
+    private final boolean smartTransfer;
     private final Map<String, List<String>> holdStops = new HashMap<>();
     private final Map<String, Simulation> lines = new LinkedHashMap<>();
     private final List<List<?>> turnbacks;
@@ -34,13 +35,17 @@ final class LiveRun {
         holdStops.put(main.route, get(parameters, "hold_stops"));
         turnbacks = get(parameters, "turnbacks");
         transfer = get(config, "transfer");
+        smartTransfer = transfer != null && (config.get("peak_end_second") != null
+                || config.get("cabin_wave_drop_ratio") != null || transfer.get("max_donor_headway_seconds") != null
+                || transfer.get("max_donor_load_ratio") != null || transfer.get("return_after_normal_trips") != null
+                || Boolean.TRUE.equals(transfer.get("return_on_donor_overload")) || destinationReserve() > 0);
         Map<String, Object> destination = get(parameters, "destination");
         if (transfer != null && destination != null) {
             String route = get(transfer, "destination_route_id");
             var targetConfig = new LinkedHashMap<>(config);
             targetConfig.putAll(obj("route_id", route, "cycle_minutes", transfer.get("destination_cycle_minutes"),
                     "active_vehicles", transfer.get("destination_vehicles"), "demand_passengers_per_hour",
-                    transfer.get("destination_demand"), "reserve_vehicles", 0, "reserve_constraints", null, "transfer", null));
+                    transfer.get("destination_demand"), "reserve_vehicles", destinationReserve(), "reserve_constraints", null, "transfer", null));
             var target = new Simulation(targetConfig, ScenarioInputs.manifest(targetConfig), destination,
                     seed.add(BigInteger.ONE), "bus-32", (second, kind, payload) -> {
                 payload.put("route_id", route);
@@ -140,12 +145,72 @@ final class LiveRun {
         recommendations();
     }
 
-    List<Map<String, Object>> recommendations() {
-        return dispatch.refresh(terminal() ? List.of() : Recommender.options(id, main, holdStops.get(main.route), turnbacks));
+    private int destinationReserve() {
+        return transfer != null && transfer.get("destination_reserve_vehicles") instanceof Number reserve
+                ? reserve.intValue() : 0;
     }
 
-    private boolean mainSchedule(Command command, Simulation.Result result) {
-        return main.schedule(command, result, false, null, 0);
+    private Simulation destination() {
+        return transfer == null ? null : lines.get(transfer.get("destination_route_id"));
+    }
+
+    List<Map<String, Object>> recommendations() {
+        if (terminal()) return dispatch.refresh(List.of());
+        var options = Recommender.options(id, main, holdStops.get(main.route), turnbacks);
+        var target = destination();
+        if (smartTransfer && target != null) {
+            var source = observedLine(main);
+            var destination = observedLine(target);
+            MultiLineRecommender.transfer(id, main.second, source, destination, transferStop, transferChecks(source))
+                    .ifPresent(options::add);
+            var reserve = MultiLineRecommender.reserve(id, main.second, source, destination, options);
+            if (reserve.isPresent()) {
+                options.removeIf(option -> "DISPATCH_RESERVE".equals(option.dto().get("kind")));
+                options.add(reserve.get());
+            }
+        }
+        return dispatch.refresh(options);
+    }
+
+    private MultiLineRecommender.Line observedLine(Simulation line) {
+        var vehicles = line.buses.stream().filter(bus -> !bus.removed)
+                .map(bus -> line.observations.vehicle(bus, terminal(), true)).toList();
+        var priority = RoutePriorityScorer.score(line.second, line.capacity, line.observations.fullRoute,
+                line.stops.getLast().id(), vehicles, line.measuredHeadway(), line.targetHeadway());
+        return new MultiLineRecommender.Line(line.route, line.cycle, line.deployed(), vehicles,
+                line.readyReserves(), priority);
+    }
+
+    private MultiLineRecommender.Checks transferChecks(MultiLineRecommender.Line source) {
+        return new MultiLineRecommender.Checks() {
+            @Override public String donorBlock(String vehicle, String trip) {
+                return TransferRules.donorBlock(main, main.bus(vehicle), trip, transfer);
+            }
+
+            @Override public String peakBlock(String vehicle) {
+                Integer peak = main.config.get("peak_end_second") instanceof Number n ? n.intValue() : null;
+                if (peak == null) return null;
+                String next = source.vehicles().stream().filter(item -> vehicle.equals(item.get("vehicle_id")))
+                        .findFirst().map(item -> Json.<String>get(item, "next_stop_id")).orElse(null);
+                var stops = main.stops.stream().map(Simulation.Stop::id).toList();
+                int from = next == null ? stops.size() - 1 : Math.max(0, stops.indexOf(next) - 1);
+                int eta = PeakEtaCalculator.etaToStopSeconds(main, from, stops.size() - 1);
+                return PeakEtaCalculator.arrivesBeforePeakEnd(main.second, eta, peak)
+                        ? null : "Автобус не успеет до спада пика.";
+            }
+        };
+    }
+
+    private boolean schedule(Command command, Simulation.Result result) {
+        if ("TRANSFER".equals(command.kind())) {
+            var target = destination();
+            return target != null && Objects.equals(main.route, command.source())
+                    && Objects.equals(target.route, command.destination()) && Objects.equals(transferStop, command.stop())
+                    && transferStop != null && main.schedule(command, result, false, target,
+                            integer(transfer, "minimum_source_vehicles"));
+        }
+        var line = command.source() == null ? main : lines.get(command.source());
+        return line != null && line.schedule(command, result, false, null, 0);
     }
 
     private void policy(List<Map<String, Object>> options) {
@@ -173,7 +238,7 @@ final class LiveRun {
                     reason = get(option, "reason");
                     try {
                         var decision = dispatch.decide(actor + ":" + main.second, obj("recommendation_id", option.get("id"),
-                                "choice", "accept", "actor", actor, "reason", reason), this::mainSchedule);
+                                "choice", "accept", "actor", actor, "reason", reason), this::schedule);
                         decisionId = get(decision, "id");
                         action = kind;
                     } catch (ApiException error) {
@@ -193,7 +258,7 @@ final class LiveRun {
         var previous = dispatch.previous(key, body);
         if (previous != null) return previous;
         recommendations();
-        return dispatch.decide(key, body, this::mainSchedule);
+        return dispatch.decide(key, body, this::schedule);
     }
 
     Map<String, Object> send(Map<String, Object> body) {
@@ -211,25 +276,38 @@ final class LiveRun {
         if (bus == null || !Objects.equals(bus.trip, trip)) {
             throw new ApiException(409, "Выбранный автобус больше не выполняет указанный рейс.");
         }
-        var available = availability(line, bus);
         String kind = get(body, "kind");
         boolean holding = "HOLD".equals(kind);
+        boolean returning = "RETURN_TRANSFER".equals(kind);
+        var available = availability(line, bus, smartTransfer ? transferChecks(observedLine(main)) : null);
         String expected = holding ? get(available, "hold_stop_id") : transferStop;
-        String reason = holding ? get(available, "hold_reason") : get(available, "transfer_reason");
+        String reason = holding ? get(available, "hold_reason")
+                : returning ? returnBlock(line, bus) : get(available, "transfer_reason");
         if (reason != null || !Objects.equals(expected, stop)) {
             throw new ApiException(409, Objects.requireNonNullElse(reason, "Остановка команды изменилась. Проверьте текущий рейс."));
         }
-        String target = holding ? null : get(transfer, "destination_route_id");
+        String target = holding ? null : returning ? bus.originRoute : get(transfer, "destination_route_id");
         var command = new Command(kind, busId, stop, trip, holding ? 60 : 0, line.route, target);
-        dispatch.register(new Recommender.Option(obj("id", recommendation, "run_id", id, "kind", kind,
+        dispatch.register(new Recommender.Option(obj("id", recommendation, "run_id", id,
+                "kind", returning ? "TRANSFER" : kind,
                 "status", "available", "reason", "Автобус " + busId, "evidence_ids", List.of(), "forecast", null,
                 "constraints", List.of(), "unavailable_reason", null, "calculation_version", "dispatch-v1",
                 "expires_at", time(main.second + 300)), command));
-        return dispatch.decide(key, decision, (item, result) ->
-                line.schedule(item, result, holding, lines.get(target), integer(transfer, "minimum_source_vehicles")));
+        return dispatch.decide(key, decision, (item, result) -> returning
+                ? line.scheduleReturnTransfer(bus, lines.get(target), result)
+                : line.schedule(item, result, holding, lines.get(target), integer(transfer, "minimum_source_vehicles")));
     }
 
-    private Map<String, Object> availability(Simulation line, Simulation.Bus bus) {
+    private String returnBlock(Simulation line, Simulation.Bus bus) {
+        if (terminal() || automatic()) return "Приём команд по этому прогону закрыт.";
+        if (transferStop == null) return "В сценарии нет согласованной точки перехода.";
+        if (!smartTransfer || bus.originRoute == null) {
+            return "Автобус должен находиться на принимающей линии после перевода.";
+        }
+        return line.returnTransferBlock(bus, lines.get(bus.originRoute));
+    }
+
+    private Map<String, Object> availability(Simulation line, Simulation.Bus bus, MultiLineRecommender.Checks checks) {
         if (terminal() || automatic()) {
             String closed = "Приём команд по этому прогону закрыт.";
             return obj("vehicle_id", bus.id, "hold_stop_id", null, "hold_reason", closed, "transfer_reason", closed);
@@ -240,33 +318,77 @@ final class LiveRun {
         String move = transferStop == null ? "В сценарии нет согласованной точки перехода."
                 : line != main ? "Автобус должен находиться на исходной линии."
                 : line.transferBlock(bus, bus.trip, integer(transfer, "minimum_source_vehicles"));
-        return obj("vehicle_id", bus.id, "hold_stop_id", hold == null ? stop : null, "hold_reason", hold,
+        if (move == null && checks != null) {
+            move = checks.donorBlock(bus.id, bus.trip);
+            if (move == null) move = checks.peakBlock(bus.id);
+        }
+        var availability = obj("vehicle_id", bus.id, "hold_stop_id", hold == null ? stop : null, "hold_reason", hold,
                 "transfer_reason", move);
+        if (smartTransfer && bus.originRoute != null) {
+            String returnReason = returnBlock(line, bus);
+            if (returnReason != null) availability.put("return_reason", returnReason);
+        }
+        return availability;
     }
 
     List<Map<String, Object>> vehicles() {
         return lines.values().stream().flatMap(line -> line.buses.stream().filter(bus -> !bus.removed)
-                .map(bus -> line.observations.vehicle(bus, terminal(), transfer != null))).toList();
+                .map(bus -> {
+                    var vehicle = line.observations.vehicle(bus, terminal(), transfer != null);
+                    String origin = smartTransfer ? bus.originRoute : null;
+                    if (origin != null) vehicle.put("origin_route_id", origin);
+                    return vehicle;
+                })).toList();
     }
 
     Map<String, Object> snapshot() {
         var vehicles = vehicles();
         var measurements = lines.values().stream().flatMap(line -> line.observations.measurements.stream())
                 .sorted(Comparator.comparingInt(Observations.Measurement::second)).map(Observations.Measurement::dto).toList();
-        var states = transfer == null ? List.of() : lines.values().stream().map(line -> obj("route_id", line.route,
-                "active_vehicle_count", line.active(), "target_headway_seconds", line.targetHeadway(),
-                "measured_headway_seconds", line.measuredHeadway())).toList();
+        var observed = smartTransfer ? observedLine(main) : null;
+        var checks = observed == null ? null : transferChecks(observed);
+        var target = destination();
+        var receiving = observed == null || target == null ? null : observedLine(target);
+        var states = transfer == null ? List.of() : lines.values().stream().map(line -> {
+            var state = obj("route_id", line.route, "active_vehicle_count", line.active(),
+                    "target_headway_seconds", line.targetHeadway(), "measured_headway_seconds", line.measuredHeadway());
+            var info = line == main ? observed : receiving;
+            if (info != null) {
+                state.put("priority_score", info.priority().score());
+                if (info.priority().maxLoadRatio() != null) state.put("max_load_ratio", info.priority().maxLoadRatio());
+                if (line == main) {
+                    String reason = donorProtection(info, receiving);
+                    if (reason != null) state.put("donor_protected_reason", reason);
+                }
+            }
+            return state;
+        }).toList();
         var available = transfer == null ? List.of() : lines.values().stream().flatMap(line -> line.buses.stream()
-                .filter(bus -> !bus.removed).map(bus -> availability(line, bus))).toList();
+                .filter(bus -> !bus.removed).map(bus -> availability(line, bus, checks))).toList();
+        var alerts = main.observations.alerts();
+        if (receiving != null) alerts.addAll(target.observations.alerts());
         return obj("run_id", id, "sequence", journal.size(), "status", status(), "simulation_time", time(main.second),
                 "vehicles", vehicles, "measurements", measurements, "estimates", main.observations.demand(),
-                "alerts", main.observations.alerts(), "data_quality", main.observations.quality(vehicles),
+                "alerts", alerts, "data_quality", main.observations.quality(vehicles),
                 "road_delays", lines.values().stream().flatMap(line -> line.delays().stream()).toList(), "route_id", main.route,
                 "target_headway_seconds", main.targetHeadway(), "active_vehicle_count", main.active(),
                 "available_reserve_count", terminal() ? 0 : main.readyReserves().size(), "driver_holds",
                 terminal() ? List.of() : dispatch.holds(vehicles), "driver_commands", dispatch.commands(), "lines", states,
                 "command_availability", available, "transfer_stop_id", transferStop, "transfer_destination_route_id",
                 transfer == null ? null : transfer.get("destination_route_id"));
+    }
+
+    private String donorProtection(MultiLineRecommender.Line source, MultiLineRecommender.Line receiving) {
+        int minimum = integer(transfer, "minimum_source_vehicles");
+        if (source.deployed() <= minimum) {
+            return "Защита донора: на исходной линии должно остаться не менее " + minimum + " автобусов.";
+        }
+        String reason = MultiLineRecommender.donorLimits(source,
+                get(transfer, "max_donor_headway_seconds"), get(transfer, "max_donor_load_ratio"));
+        if (reason == null && TransferRules.hasCapacityRisk(main)) {
+            reason = "Защита донора: на исходной линии зафиксирован риск нехватки мест (CAPACITY_RISK).";
+        }
+        return reason == null && receiving != null ? MultiLineRecommender.priorityBlock(source, receiving) : reason;
     }
 
     Map<String, Object> metrics(String completedAt) {
