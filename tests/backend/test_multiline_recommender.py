@@ -5,11 +5,10 @@ import pytest
 from apps.api import runs
 from apps.api.estimator import timestamp
 from apps.api.models import RunRecord
-from apps.api.scenario_config import ScenarioConfig, TransferConfig
 from apps.api.multiline_recommender import Checks, Line, transfer
 from apps.api.recommender import estimate
 from apps.api.route_priority import score
-from apps.api.schemas import Confidence, DecisionCreate, StopMeasurement, VehicleState
+from apps.api.schemas import Confidence, DecisionCreate, DriverCommandCreate, StopMeasurement, VehicleState
 
 RUN = "00000000-0000-0000-0000-000000000042"
 NOW = timestamp(250)
@@ -79,16 +78,7 @@ def test_ranks_concurrent_deficits_and_requires_distinct_trips() -> None:
 
 
 @pytest.mark.parametrize(("peak", "reserves"), [(1600, 0), (None, 1)])
-def test_live_run_schedules_the_recommended_command(monkeypatch, peak: int | None, reserves: int) -> None:
-    # Supply the opt-in scenario fields that will come from developer A's schema.
-    class SmartTransfer(TransferConfig):
-        destination_reserve_vehicles: int | None = None
-
-    class SmartScenario(ScenarioConfig):
-        peak_end_second: int | None = None
-        transfer: SmartTransfer | None = None
-
-    monkeypatch.setattr(runs, "ScenarioConfig", SmartScenario)
+def test_live_run_schedules_the_recommended_command(peak: int | None, reserves: int) -> None:
     run = runs._LiveRun(RunRecord(
         id=RUN, scenario_id="smart-test", seed=42, policy="FIXED", run_mode="manual", model_version="a6-v1",
         config_version="smart-test", created_at=datetime.now(UTC), parameters={
@@ -129,4 +119,24 @@ def test_live_run_schedules_the_recommended_command(monkeypatch, peak: int | Non
         run.advance(400)
         moved = next(v for v in run.vehicles() if v.vehicle_id == command.vehicle_id)
         assert (moved.route_id, moved.origin_route_id) == ("32u", "31u")
+        assert run.dispatch.driver_commands()[0].execution_status == "applied"
+
+        while moved.trip_id is None:
+            run.advance(60)
+            moved = next(v for v in run.vehicles() if v.vehicle_id == command.vehicle_id)
+        snapshot = run.snapshot()
+        availability = next(item for item in snapshot.command_availability if item.vehicle_id == command.vehicle_id)
+        assert availability.return_reason is None
+        return_decision, created = run.send_command(DriverCommandCreate(
+            kind="RETURN_TRANSFER", vehicle_id=command.vehicle_id, trip_id=moved.trip_id, stop_id="shared",
+        ))
+        assert created and return_decision.execution_status == "pending"
+        return_cmd = run.dispatch.driver_commands()[0]
+        assert (return_cmd.kind, return_cmd.source_route_id, return_cmd.destination_route_id) == (
+            "RETURN_TRANSFER", "32u", "31u",
+        )
+        run.dispatch.acknowledge(run.simulation.second, return_decision.id, command.vehicle_id)
+        run.advance(400)
+        returned = next(v for v in run.vehicles() if v.vehicle_id == command.vehicle_id)
+        assert (returned.route_id, returned.origin_route_id) == ("31u", None)
         assert run.dispatch.driver_commands()[0].execution_status == "applied"

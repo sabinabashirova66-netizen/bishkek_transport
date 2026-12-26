@@ -181,31 +181,22 @@ final class LiveRun {
                 line.readyReserves(), priority);
     }
 
-    // Replace the two checks with TransferRules and PeakEtaCalculator after A is merged.
     private MultiLineRecommender.Checks transferChecks(MultiLineRecommender.Line source) {
         return new MultiLineRecommender.Checks() {
             @Override public String donorBlock(String vehicle, String trip) {
-                String block = main.transferBlock(main.bus(vehicle), trip, integer(transfer, "minimum_source_vehicles"));
-                if (block != null) return block;
-                return MultiLineRecommender.donorLimits(source, get(transfer, "max_donor_headway_seconds"),
-                        get(transfer, "max_donor_load_ratio"));
+                return TransferRules.donorBlock(main, main.bus(vehicle), trip, transfer);
             }
 
             @Override public String peakBlock(String vehicle) {
-                Integer peak = get(main.config, "peak_end_second");
+                Integer peak = main.config.get("peak_end_second") instanceof Number n ? n.intValue() : null;
                 if (peak == null) return null;
                 String next = source.vehicles().stream().filter(item -> vehicle.equals(item.get("vehicle_id")))
                         .findFirst().map(item -> Json.<String>get(item, "next_stop_id")).orElse(null);
                 var stops = main.stops.stream().map(Simulation.Stop::id).toList();
                 int from = next == null ? stops.size() - 1 : Math.max(0, stops.indexOf(next) - 1);
-                var delays = new HashMap<String, Integer>();
-                main.delays().forEach(delay -> delays.put(get(delay, "from_stop_id"), integer(delay, "extra_seconds")));
-                int leg = Math.max(1, main.cycle / (2 * (stops.size() - 1)));
-                int eta = 0;
-                for (int i = from; i < stops.size() - 1; i++) {
-                    eta += leg + delays.getOrDefault(stops.get(i), 0);
-                }
-                return main.second + eta < peak ? null : "Автобус не успеет до спада пика.";
+                int eta = PeakEtaCalculator.etaToStopSeconds(main, from, stops.size() - 1);
+                return PeakEtaCalculator.arrivesBeforePeakEnd(main.second, eta, peak)
+                        ? null : "Автобус не успеет до спада пика.";
             }
         };
     }
@@ -286,30 +277,34 @@ final class LiveRun {
             throw new ApiException(409, "Выбранный автобус больше не выполняет указанный рейс.");
         }
         String kind = get(body, "kind");
-        if ("RETURN_TRANSFER".equals(kind)) throw new ApiException(409, returnBlock(line, bus));
-        var available = availability(line, bus, smartTransfer ? transferChecks(observedLine(main)) : null);
         boolean holding = "HOLD".equals(kind);
+        boolean returning = "RETURN_TRANSFER".equals(kind);
+        var available = availability(line, bus, smartTransfer ? transferChecks(observedLine(main)) : null);
         String expected = holding ? get(available, "hold_stop_id") : transferStop;
-        String reason = holding ? get(available, "hold_reason") : get(available, "transfer_reason");
+        String reason = holding ? get(available, "hold_reason")
+                : returning ? returnBlock(line, bus) : get(available, "transfer_reason");
         if (reason != null || !Objects.equals(expected, stop)) {
             throw new ApiException(409, Objects.requireNonNullElse(reason, "Остановка команды изменилась. Проверьте текущий рейс."));
         }
-        String target = holding ? null : get(transfer, "destination_route_id");
+        String target = holding ? null : returning ? bus.originRoute : get(transfer, "destination_route_id");
         var command = new Command(kind, busId, stop, trip, holding ? 60 : 0, line.route, target);
-        dispatch.register(new Recommender.Option(obj("id", recommendation, "run_id", id, "kind", kind,
+        dispatch.register(new Recommender.Option(obj("id", recommendation, "run_id", id,
+                "kind", returning ? "TRANSFER" : kind,
                 "status", "available", "reason", "Автобус " + busId, "evidence_ids", List.of(), "forecast", null,
                 "constraints", List.of(), "unavailable_reason", null, "calculation_version", "dispatch-v1",
                 "expires_at", time(main.second + 300)), command));
-        return dispatch.decide(key, decision, (item, result) ->
-                line.schedule(item, result, holding, lines.get(target), integer(transfer, "minimum_source_vehicles")));
+        return dispatch.decide(key, decision, (item, result) -> returning
+                ? line.scheduleReturnTransfer(bus, lines.get(target), result)
+                : line.schedule(item, result, holding, lines.get(target), integer(transfer, "minimum_source_vehicles")));
     }
 
     private String returnBlock(Simulation line, Simulation.Bus bus) {
         if (terminal() || automatic()) return "Приём команд по этому прогону закрыт.";
-        if (!smartTransfer || dispatch.originRoute(bus.id, line.route) == null) {
+        if (transferStop == null) return "В сценарии нет согласованной точки перехода.";
+        if (!smartTransfer || bus.originRoute == null) {
             return "Автобус должен находиться на принимающей линии после перевода.";
         }
-        return "Сценарий пока не поддерживает возврат на точке перехода.";
+        return line.returnTransferBlock(bus, lines.get(bus.originRoute));
     }
 
     private Map<String, Object> availability(Simulation line, Simulation.Bus bus, MultiLineRecommender.Checks checks) {
@@ -329,8 +324,9 @@ final class LiveRun {
         }
         var availability = obj("vehicle_id", bus.id, "hold_stop_id", hold == null ? stop : null, "hold_reason", hold,
                 "transfer_reason", move);
-        if (smartTransfer && dispatch.originRoute(bus.id, line.route) != null) {
-            availability.put("return_reason", returnBlock(line, bus));
+        if (smartTransfer && bus.originRoute != null) {
+            String returnReason = returnBlock(line, bus);
+            if (returnReason != null) availability.put("return_reason", returnReason);
         }
         return availability;
     }
@@ -339,7 +335,7 @@ final class LiveRun {
         return lines.values().stream().flatMap(line -> line.buses.stream().filter(bus -> !bus.removed)
                 .map(bus -> {
                     var vehicle = line.observations.vehicle(bus, terminal(), transfer != null);
-                    String origin = smartTransfer ? dispatch.originRoute(bus.id, line.route) : null;
+                    String origin = smartTransfer ? bus.originRoute : null;
                     if (origin != null) vehicle.put("origin_route_id", origin);
                     return vehicle;
                 })).toList();
@@ -389,6 +385,9 @@ final class LiveRun {
         }
         String reason = MultiLineRecommender.donorLimits(source,
                 get(transfer, "max_donor_headway_seconds"), get(transfer, "max_donor_load_ratio"));
+        if (reason == null && TransferRules.hasCapacityRisk(main)) {
+            reason = "Защита донора: на исходной линии зафиксирован риск нехватки мест (CAPACITY_RISK).";
+        }
         return reason == null && receiving != null ? MultiLineRecommender.priorityBlock(source, receiving) : reason;
     }
 

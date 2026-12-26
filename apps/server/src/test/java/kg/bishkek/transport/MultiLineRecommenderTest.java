@@ -111,6 +111,49 @@ class MultiLineRecommenderTest {
         assertEquals("Автобус не успеет до спада пика.", transfer.get("unavailable_reason"));
     }
 
+    @Test
+    void manualReturnTransferMovesBusBackToOriginAndClearsOriginRoute() {
+        var run = runInputs(1600, null);
+        run.advance(420);
+        var transfer = recommendation(run, "TRANSFER");
+        var decision = run.decide("auto-transfer", obj("recommendation_id", transfer.get("id"), "choice", "accept",
+                "actor", "dispatcher", "reason", null));
+        String vehicle = get(run.dispatch.commands().getFirst(), "vehicle_id");
+        assertNotNull(run.dispatch.acknowledge(get(decision, "id"), vehicle).get("acknowledged_at"));
+
+        Map<String, Object> moved = null;
+        for (int elapsed = 0; elapsed < 600; elapsed += 60) {
+            run.advance(60);
+            var candidate = run.vehicles().stream().filter(v -> vehicle.equals(v.get("vehicle_id"))).findFirst().orElseThrow();
+            if ("32u".equals(candidate.get("route_id")) && candidate.get("trip_id") != null) {
+                moved = candidate;
+                break;
+            }
+        }
+        assertNotNull(moved);
+        assertEquals("32u", moved.get("route_id"));
+        assertEquals("31u", moved.get("origin_route_id"));
+        var snapshot = run.snapshot();
+        var availability = Json.<List<Map<String, Object>>>get(snapshot, "command_availability").stream()
+                .filter(item -> vehicle.equals(item.get("vehicle_id"))).findFirst().orElseThrow();
+        assertNull(availability.get("return_reason"));
+
+        var returnDecision = run.send(obj("kind", "RETURN_TRANSFER", "vehicle_id", vehicle,
+                "trip_id", moved.get("trip_id"), "stop_id", "shared"));
+        assertEquals("pending", returnDecision.get("execution_status"));
+        var returnCommand = run.dispatch.commands().getFirst();
+        assertEquals("RETURN_TRANSFER", returnCommand.get("kind"));
+        assertEquals("32u", returnCommand.get("source_route_id"));
+        assertEquals("31u", returnCommand.get("destination_route_id"));
+        assertNotNull(run.dispatch.acknowledge(get(returnDecision, "id"), vehicle).get("acknowledged_at"));
+
+        run.advance(400);
+        var returned = run.vehicles().stream().filter(v -> vehicle.equals(v.get("vehicle_id"))).findFirst().orElseThrow();
+        assertEquals("31u", returned.get("route_id"));
+        assertFalse(returned.containsKey("origin_route_id"));
+        assertEquals("applied", run.dispatch.commands().getFirst().get("execution_status"));
+    }
+
     private static Map<String, Object> recommendation(LiveRun run, String kind) {
         return run.recommendations().stream().filter(item -> kind.equals(item.get("kind"))).findFirst().orElseThrow();
     }
